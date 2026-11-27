@@ -1,7 +1,13 @@
 import { format } from "date-fns";
 import { Category, Form, Profile, StatusForm, VisaClass } from "@prisma/client";
 
-import { buildLegacyPostalAddress } from "@/lib/form-postal-address";
+import {
+  maritalStatusCeac,
+  occupationCeac,
+  parseLengthOfStay,
+  payerCeac,
+  streetLines,
+} from "@/lib/ds160-ceac-values";
 import {
   joinPersonName,
   normalizeTravelCompanion,
@@ -126,45 +132,50 @@ function parentParts(form: Form, which: "father" | "mother") {
   };
 }
 
-function formatPreviousJob(
-  job: PrismaJson.previousJobsType,
-  dateFmt: (value?: Date | string | null) => string,
-) {
-  return [
-    upper(job.companyName),
-    upper(job.companyAddress),
-    upper(job.companyCity),
-    upper(job.companyState),
-    job.companyCountry,
-    job.companyCep,
-    job.companyTel,
-    job.office,
-    upper(job.supervisorName),
-    [dateFmt(job.admissionDate), dateFmt(job.resignationDate)].filter(Boolean).join("-"),
-    job.jobDescription,
-  ]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
+function resolveOtherNames(form: Form): PrismaJson.otherNamesType[] {
+  const parts = (form as Form & { otherNamesParts?: PrismaJson.otherNamesType[] }).otherNamesParts;
+  if (Array.isArray(parts) && parts.length > 0) {
+    return parts.filter((p) => p?.firstName?.trim() || p?.lastName?.trim());
+  }
+  return (form.otherNames ?? [])
     .filter(Boolean)
-    .join(" / ");
+    .map((full) => {
+      const split = splitPersonName(full);
+      return { firstName: split.firstName, lastName: split.lastName };
+    });
 }
 
-function formatCourse(
-  course: PrismaJson.coursesType,
-  dateFmt: (value?: Date | string | null) => string,
-) {
-  return [
-    upper(course.institutionName),
-    upper(course.address),
-    course.cep,
-    upper(course.city),
-    upper(course.state),
-    course.country,
-    course.courseName,
-    [dateFmt(course.initialDate), dateFmt(course.finishDate)].filter(Boolean).join("-"),
-  ]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
-    .filter(Boolean)
-    .join(" / ");
+function visitLength(item: PrismaJson.USALastTravelType) {
+  if (item.lengthNumber != null && item.lengthUnit) {
+    return parseLengthOfStay(`${item.lengthNumber} ${item.lengthUnit}`);
+  }
+  return parseLengthOfStay(item.estimatedTime);
+}
+
+function relativeParts(item: PrismaJson.familyLivingInTheUSAType) {
+  if (item.firstName?.trim() || item.lastName?.trim()) {
+    return { firstName: item.firstName?.trim() ?? "", lastName: item.lastName?.trim() ?? "" };
+  }
+  const split = splitPersonName(item.name);
+  return { firstName: split.firstName, lastName: split.lastName };
+}
+
+function supervisorParts(job: PrismaJson.previousJobsType) {
+  if (job.supervisorFirstName?.trim() || job.supervisorLastName?.trim()) {
+    return {
+      firstName: job.supervisorFirstName?.trim() ?? "",
+      lastName: job.supervisorLastName?.trim() ?? "",
+    };
+  }
+  const split = splitPersonName(job.supervisorName);
+  return { firstName: split.firstName, lastName: split.lastName };
+}
+
+function partnerNameParts(form: Form) {
+  const first = (form as Form & { partnerFirstName?: string | null }).partnerFirstName?.trim();
+  const last = (form as Form & { partnerLastName?: string | null }).partnerLastName?.trim();
+  if (first || last) return { firstName: first ?? "", lastName: last ?? "" };
+  return splitPersonName(form.partnerCompleteName);
 }
 
 function visaClassLabel(value?: VisaClass | null) {
@@ -234,7 +245,6 @@ export function buildCeacPages(packet: Ds160Packet): Record<CeacPageId, CeacFiel
     };
   }
 
-  const otherNames = (form.otherNames ?? []).filter(Boolean);
   const otherTels = (form.otherTel ?? []).filter(Boolean);
   const languages = (form.languages ?? []).filter(Boolean);
   const travels = (form.fiveYearsOtherCountryTravels ?? []).filter(Boolean);
@@ -247,6 +257,49 @@ export function buildCeacPages(packet: Ds160Packet): Record<CeacPageId, CeacFiel
   const previousJobs = (form.previousJobs ?? []) as PrismaJson.previousJobsType[];
   const courses = (form.courses ?? []) as PrismaJson.coursesType[];
   const license = form.americanLicense as PrismaJson.americanLicenseType | null;
+  const otherNameParts = resolveOtherNames(form);
+  const homeStreet = streetLines({
+    street: form.address,
+    number: form.addressNumber,
+    complement: form.complement,
+    district: form.district,
+  });
+  const mailStreet = streetLines({
+    street: form.postalStreet,
+    number: form.postalAddressNumber,
+    complement: form.postalComplement,
+    district: form.postalDistrict,
+  });
+  const stayLength = parseLengthOfStay(form.estimatedTimeOnUSA);
+  const partner = partnerNameParts(form);
+  const formExt = form as Form & {
+    usaContactKind?: string | null;
+    organizationOrUSAResidentFirstName?: string | null;
+    organizationOrUSAResidentLastName?: string | null;
+    payerFirstName?: string | null;
+    payerLastName?: string | null;
+    payerStreet?: string | null;
+    payerCity?: string | null;
+    payerState?: string | null;
+    payerZip?: string | null;
+    payerCountry?: string | null;
+    tribeName?: string | null;
+  };
+  const contactKind = formExt.usaContactKind?.trim() || "";
+  const contactPersonFirst =
+    formExt.organizationOrUSAResidentFirstName?.trim() ||
+    (contactKind === "organizacao" ? "" : splitPersonName(form.organizationOrUSAResidentName).firstName);
+  const contactPersonLast =
+    formExt.organizationOrUSAResidentLastName?.trim() ||
+    (contactKind === "organizacao" ? "" : splitPersonName(form.organizationOrUSAResidentName).lastName);
+  const contactOrgName =
+    contactKind === "pessoa"
+      ? ""
+      : upper(
+          form.organizationOrUSAResidentName ||
+            joinPersonName(contactPersonFirst, contactPersonLast) ||
+            "",
+        );
 
   return {
     personal1: [
@@ -254,11 +307,17 @@ export function buildCeacPages(packet: Ds160Packet): Record<CeacPageId, CeacFiel
       field("given", "Given Names (as in passport)", upper(form.firstName)),
       field("native", "Full Name in Native Alphabet", dna(form.fullNameNative)),
       field("otherNamesQ", "Have you ever used other names?", yesNo(form.otherNamesConfirmation)),
-      field("otherNames", "Other Names", otherNames.map(upper).join(" | ")),
+      ...otherNameParts.flatMap((part, index) => {
+        const n = index + 1;
+        return [
+          field(`otherName${n}Surname`, `Other Surname ${n}`, upper(part.lastName)),
+          field(`otherName${n}Given`, `Other Given Names ${n}`, upper(part.firstName)),
+        ];
+      }),
       field("telecode", "Telecode that represents your name?", yesNo(form.warNameConfirmation)),
-      field("warName", "War name / telecode", form.warName ?? ""),
+      field("telecodeName", "Telecode Name", form.warName ?? ""),
       field("sex", "Sex", form.sex === "Feminino" ? "Female" : form.sex === "Masculino" ? "Male" : ""),
-      field("marital", "Marital Status", form.maritalStatus ?? ""),
+      field("marital", "Marital Status", maritalStatusCeac(form.maritalStatus)),
       field("dob", "Date of Birth", displayDate(form.birthDate), undefined, ceacDate(form.birthDate)),
       field("birthCity", "City of Birth", upper(form.birthCity)),
       field("birthState", "State/Province of Birth", upper(form.birthState)),
@@ -266,70 +325,61 @@ export function buildCeacPages(packet: Ds160Packet): Record<CeacPageId, CeacFiel
     ],
     personal2: [
       field("nationality", "Country/Region of Origin (Nationality)", form.originCountry ?? ""),
-      field("otherNatQ", "Other nationality?", yesNo(form.otherNationalityConfirmation)),
-      field("otherNat", "Other nationality country", form.otherNationalityCountry ?? ""),
-      field("otherNatPass", "Passport of other nationality", form.otherNationalityPassport ?? ""),
-      field("otherResQ", "Permanent resident of another country?", yesNo(form.otherCountryResidentConfirmation)),
-      field("otherRes", "Other country of residence", form.otherCountryResident ?? ""),
+      field("otherNatQ", "Do you hold or have you held any nationality other than the one indicated above on nationality?", yesNo(form.otherNationalityConfirmation)),
+      field("otherNat", "Other Country/Region of Nationality", form.otherNationalityCountry ?? ""),
+      field("otherNatPass", "Passport Number of Other Nationality", form.otherNationalityPassport ?? ""),
+      field("otherResQ", "Are you a permanent resident of a country/region other than your country/region of origin (nationality) indicated above?", yesNo(form.otherCountryResidentConfirmation)),
+      field("otherRes", "Other Permanent Resident Country/Region", form.otherCountryResident ?? ""),
       field("nationalId", "National Identification Number", dna(form.cpf ?? packet.user.cpf), "CPF"),
       field("ssn", "U.S. Social Security Number", dna(form.USSocialSecurityNumber)),
       field("itin", "U.S. Taxpayer ID Number", dna(form.USTaxpayerIDNumber)),
     ],
     address: [
-      field(
-        "street",
-        "Street Address",
-        upper([form.address, form.addressNumber, form.complement, form.district].filter(Boolean).join(", ")),
-      ),
-      field("city", "City", upper(form.city)),
-      field("state", "State/Province", upper(form.state)),
-      field("postal", "Postal Zone / ZIP Code", form.cep ?? ""),
-      field("country", "Country/Region", form.country ?? ""),
-      field("mailingQ", "Mailing address different from home?", yesNo(form.postalAddressConfirmation)),
-      field(
-        "mailingStreet",
-        "Mailing Street Address",
-        upper(
-          [form.postalStreet, form.postalAddressNumber, form.postalComplement, form.postalDistrict]
-            .filter(Boolean)
-            .join(", "),
-        ),
-      ),
-      field("mailingCity", "Mailing City", upper(form.postalCity)),
-      field("mailingState", "Mailing State/Province", upper(form.postalState)),
-      field("mailingPostal", "Mailing Postal Zone / ZIP", form.postalCep ?? ""),
-      field("mailingCountry", "Mailing Country/Region", form.postalCountry ?? ""),
-      field(
-        "mailing",
-        "Mailing address",
-        form.otherPostalAddress ?? buildLegacyPostalAddress(form),
-      ),
+      field("street1", "Home Address Street Address (Line 1)", homeStreet.line1),
+      field("street2", "Home Address Street Address (Line 2)", homeStreet.line2 || "Does Not Apply"),
+      field("city", "Home Address City", upper(form.city)),
+      field("state", "Home Address State/Province", upper(form.state)),
+      field("postal", "Home Address Postal Zone/ZIP Code", form.cep ?? ""),
+      field("country", "Home Address Country/Region", form.country ?? ""),
+      field("mailingQ", "Is your mailing address the same as your home address?", yesNo(form.postalAddressConfirmation === false ? true : form.postalAddressConfirmation === true ? false : null)),
+      field("mailingStreet1", "Mailing Address Street Address (Line 1)", mailStreet.line1),
+      field("mailingStreet2", "Mailing Address Street Address (Line 2)", mailStreet.line2 || "Does Not Apply"),
+      field("mailingCity", "Mailing Address City", upper(form.postalCity)),
+      field("mailingState", "Mailing Address State/Province", upper(form.postalState)),
+      field("mailingPostal", "Mailing Address Postal Zone/ZIP Code", form.postalCep ?? ""),
+      field("mailingCountry", "Mailing Address Country/Region", form.postalCountry ?? ""),
       field("primaryPhone", "Primary Phone Number", form.cel ?? ""),
       field("secondaryPhone", "Secondary Phone Number", dna(form.tel)),
       field("workPhone", "Work Phone Number", dna(form.workPhone)),
       field("email", "Email Address", form.email ?? ""),
-      field("otherPhoneQ", "Additional phones in last 5 years?", yesNo(form.fiveYearsOtherTelConfirmation)),
-      field("otherPhones", "Additional phones", otherTels.join(" | ")),
-      field("otherEmailQ", "Additional emails in last 5 years?", yesNo(form.fiveYearsOtherEmailConfirmation)),
-      field("otherEmail", "Additional email", form.otherEmail ?? ""),
-      field("facebook", "Social media - Facebook", form.facebook ?? ""),
-      field("instagram", "Social media - Instagram", form.instagram ?? ""),
-      field("linkedin", "Social media - LinkedIn", form.linkedin ?? ""),
-      field("otherSocial", "Other social media", form.othersSocialMedia ?? ""),
+      field("otherPhoneQ", "Have you used any other phone numbers in the last five years?", yesNo(form.fiveYearsOtherTelConfirmation)),
+      ...otherTels.map((tel, index) =>
+        field(`otherPhone${index + 1}`, `Additional Phone ${index + 1}`, tel),
+      ),
+      field("otherEmailQ", "Have you used any other email addresses in the last five years?", yesNo(form.fiveYearsOtherEmailConfirmation)),
+      field("otherEmail", "Additional Email Address", form.otherEmail ?? ""),
+      field("socialPlatform1", "Social Media Provider/Platform", form.facebook ? "FACEBOOK" : ""),
+      field("socialId1", "Social Media Identifier", form.facebook ?? ""),
+      field("socialPlatform2", "Social Media Provider/Platform", form.instagram ? "INSTAGRAM" : ""),
+      field("socialId2", "Social Media Identifier", form.instagram ?? ""),
+      field("socialPlatform3", "Social Media Provider/Platform", form.linkedin ? "LINKEDIN" : ""),
+      field("socialId3", "Social Media Identifier", form.linkedin ?? ""),
+      field("socialPlatform4", "Social Media Provider/Platform", form.othersSocialMedia ? "OTHER" : ""),
+      field("socialId4", "Social Media Identifier", form.othersSocialMedia ?? ""),
     ],
     passport: [
       field("pptType", "Passport/Travel Document Type", passportTypeLabel(form.passportDocumentType)),
       field("pptNumber", "Passport Number", upper(form.passportNumber)),
       field("bookNumber", "Passport Book Number", dna(form.bookNumber)),
-      field("pptCountry", "Country/Authority that Issued Passport", form.passportIssuingCountry ?? ""),
-      field("pptCity", "City where issued", upper(form.passportCity)),
-      field("pptState", "State/Province where issued", upper(form.passportState)),
+      field("pptCountry", "Country/Authority that Issued Passport/Travel Document", form.passportIssuingCountry ?? ""),
+      field("pptCity", "City where Issued", upper(form.passportCity)),
+      field("pptState", "State/Province where Issued", upper(form.passportState)),
       field("pptIssue", "Issuance Date", displayDate(form.passportIssuingDate), undefined, ceacDate(form.passportIssuingDate)),
       field("pptExpire", "Expiration Date", displayDate(form.passportExpireDate), undefined, ceacDate(form.passportExpireDate)),
-      field("lostQ", "Lost or stolen passport?", yesNo(form.passportLostConfirmation)),
-      field("lostNumber", "Lost passport number", form.lostPassportNumber ?? ""),
-      field("lostCountry", "Lost passport country", form.lostPassportCountry ?? ""),
-      field("lostDetails", "Lost passport explanation", form.lostPassportDetails ?? ""),
+      field("lostQ", "Have you ever lost a passport or had one stolen?", yesNo(form.passportLostConfirmation)),
+      field("lostNumber", "Lost/Stolen Passport Number", form.lostPassportNumber ?? ""),
+      field("lostCountry", "Country/Authority that Issued Lost/Stolen Passport", form.lostPassportCountry ?? ""),
+      field("lostDetails", "Explain Lost/Stolen Passport", form.lostPassportDetails ?? ""),
     ],
     travel: [
       field("purpose", "Purpose of Trip to the U.S.", visaClassLabel(profile.visaClass)),
@@ -340,167 +390,225 @@ export function buildCeacPages(packet: Ds160Packet): Record<CeacPageId, CeacFiel
       field("departDate", "Intended Date of Departure", displayDate(form.USAPreviewReturnDate), undefined, ceacDate(form.USAPreviewReturnDate)),
       field("departFlight", "Departure Flight", form.returnFlyNumber ?? ""),
       field("departCity", "Departure City", upper(form.returnCity)),
-      field("length", "Intended Length of Stay", form.estimatedTimeOnUSA ?? ""),
-      field("locations", "Locations you will visit", form.visitLocations ?? ""),
+      field("lengthNumber", "Intended Length of Stay - Number", stayLength.number),
+      field("lengthUnit", "Intended Length of Stay - Unit", stayLength.unit),
+      field("locations", "Address Where You Will Stay in the U.S. / Locations", form.visitLocations ?? ""),
       field("stayQ", "Do you have the U.S. stay address?", yesNo(form.hasAddressInUSA)),
-      field("stayAddress", "Street Address in the U.S.", upper(form.USACompleteAddress)),
+      field("stayAddress", "Street Address (Line 1) in the U.S.", upper(form.USACompleteAddress)),
       field("stayZip", "ZIP Code", form.USAZipCode ?? ""),
       field("stayCity", "City", upper(form.USACity)),
       field("stayState", "State", form.USAState ?? ""),
-      field("payer", "Person/Entity Paying for Trip", form.payer ?? ""),
-      field("payerName", "Payer Name / Company", upper(form.payerNameOrCompany)),
-      field("payerTel", "Payer Phone", form.payerTel ?? ""),
-      field("payerAddress", "Payer Address", form.payerAddress ?? ""),
+      field("payer", "Person/Entity Paying for Your Trip", payerCeac(form.payer)),
+      field("payerSurname", "Surnames of Person Paying for Trip", upper(formExt.payerLastName)),
+      field("payerGiven", "Given Names of Person Paying for Trip", upper(formExt.payerFirstName)),
+      field(
+        "payerOrg",
+        "Name of Company/Organization Paying for Trip",
+        form.payer === "Outra pessoa" ? "" : upper(form.payerNameOrCompany),
+      ),
+      field("payerTel", "Telephone Number", form.payerTel ?? ""),
+      field("payerEmail", "Email Address", form.payerEmail ?? ""),
       field("payerRelation", "Relationship to You", form.payerRelation ?? ""),
-      field("payerEmail", "Payer Email", form.payerEmail ?? ""),
+      field("payerStreet1", "Payer Street Address (Line 1)", upper(formExt.payerStreet) || upper(form.payerAddress)),
+      field("payerCity", "Payer City", upper(formExt.payerCity)),
+      field("payerState", "Payer State/Province", upper(formExt.payerState)),
+      field("payerZip", "Payer Postal Zone/ZIP Code", formExt.payerZip ?? ""),
+      field("payerCountry", "Payer Country/Region", formExt.payerCountry ?? ""),
     ],
     companions: [
       field("othersQ", "Are there other persons traveling with you?", yesNo(form.otherPeopleTravelingConfirmation)),
-      field(
-        "others",
-        "Travel companions",
-        companions
-          .map((item) => {
-            const full = joinPersonName(item.firstName, item.lastName) || item.name;
-            return `${upper(full)} — ${item.relation}`;
-          })
-          .join(" | "),
-      ),
       ...companions.flatMap((item, index) => {
         const n = index + 1;
         return [
-          field(`companion${n}Given`, `Companion ${n} Given Names`, upper(item.firstName)),
           field(`companion${n}Surname`, `Companion ${n} Surnames`, upper(item.lastName)),
-          field(`companion${n}Relation`, `Companion ${n} Relationship`, item.relation ?? ""),
+          field(`companion${n}Given`, `Companion ${n} Given Names`, upper(item.firstName)),
+          field(`companion${n}Relation`, `Companion ${n} Relationship to You`, item.relation ?? ""),
         ];
       }),
-      field("groupQ", "Traveling as part of a group or organization?", yesNo(form.groupMemberConfirmation)),
+      field("groupQ", "Are you traveling as part of a group or organization?", yesNo(form.groupMemberConfirmation)),
       field("groupName", "Group Name", form.groupName ?? ""),
     ],
     previous: [
       field("beenQ", "Have you ever been in the U.S.?", yesNo(form.hasBeenOnUSAConfirmation)),
-      field(
-        "been",
-        "Previous U.S. visits",
-        usaTravel
-          .map((item) => `${displayDate(item.arriveDate)} — ${item.estimatedTime}`)
-          .join(" | "),
-        undefined,
-        usaTravel
-          .map((item) => `${ceacDate(item.arriveDate)} — ${item.estimatedTime}`)
-          .join(" | "),
-      ),
-      field("licenseQ", "U.S. driver license?", yesNo(form.americanLicenseToDriveConfirmation)),
-      field("license", "License number / state", license ? `${license.licenseNumber} / ${license.state}` : ""),
-      field("visaQ", "Ever issued a U.S. visa?", yesNo(form.USAVisaConfirmation)),
-      field("visaDate", "Last visa issued", displayDate(form.visaIssuingDate), undefined, ceacDate(form.visaIssuingDate)),
+      ...usaTravel.flatMap((item, index) => {
+        const n = index + 1;
+        const len = visitLength(item);
+        return [
+          field(
+            `visit${n}Date`,
+            `Date Arrived ${n}`,
+            displayDate(item.arriveDate),
+            undefined,
+            ceacDate(item.arriveDate),
+          ),
+          field(`visit${n}LengthNumber`, `Length of Stay ${n} - Number`, len.number),
+          field(`visit${n}LengthUnit`, `Length of Stay ${n} - Unit`, len.unit),
+        ];
+      }),
+      field("licenseQ", "Do you or did you ever hold a U.S. driver license?", yesNo(form.americanLicenseToDriveConfirmation)),
+      field("licenseNumber", "Driver License Number", license?.licenseNumber ?? ""),
+      field("licenseState", "State of Driver License", license?.state ?? ""),
+      field("visaQ", "Have you ever been issued a U.S. visa?", yesNo(form.USAVisaConfirmation)),
+      field("visaDate", "Date Visa Was Issued", displayDate(form.visaIssuingDate), undefined, ceacDate(form.visaIssuingDate)),
       field("visaNumber", "Visa Number", form.visaNumber ?? ""),
-      field("stillHaveVisaQ", "Do you still have this visa?", yesNo(form.alreadyHaveVisa)),
-      field("newVisaQ", "Applying from same country/location as previous visa?", yesNo(form.newVisaConfirmation)),
-      field("sameType", "Applying for same visa type?", yesNo(form.sameVisaTypeConfirmation)),
-      field("sameCountry", "Same country of issuance?", yesNo(form.sameCountryResidenceConfirmation)),
-      field("tenPrint", "Ten printed / fingerprints provided?", yesNo(form.fingerprintsProvidedConfirmation)),
-      field("lostVisaQ", "Visa lost or stolen?", yesNo(form.lostVisaConfirmation)),
-      field("lostVisa", "Lost visa explanation", form.lostVisaDetails ?? ""),
-      field("canceledQ", "Visa cancelled or revoked?", yesNo(form.canceledVisaConfirmation)),
-      field("canceled", "Cancelled visa explanation", form.canceledVisaDetails ?? ""),
-      field("deniedQ", "Visa refused / admission refused?", yesNo(form.deniedVisaConfirmation)),
-      field("denied", "Refusal explanation", form.deniedVisaDetails ?? ""),
-      field("consularPost", "Consular post where visa was denied", form.consularPost ?? ""),
-      field("deniedVisaType", "Type of visa denied", form.deniedVisaType ?? ""),
-      field("estaQ", "ESTA denied?", yesNo(form.ESTAVisaDeniedConfirmation)),
-      field("petitionQ", "Immigrant petition filed on your behalf?", yesNo(form.immigrationRequestByAnotherPersonConfirmation)),
-      field("petition", "Petition explanation", form.immigrationRequestByAnotherPersonDetails ?? ""),
+      field("stillHaveVisaQ", "Is this visa still valid / do you still have this visa?", yesNo(form.alreadyHaveVisa)),
+      field("newVisaQ", "Are you applying in the same country/location where the visa above was issued?", yesNo(form.newVisaConfirmation)),
+      field("sameType", "Are you applying for the same type of visa?", yesNo(form.sameVisaTypeConfirmation)),
+      field("sameCountry", "Are you applying in the same country/location where the visa above was issued, and is that country/location your principal residence?", yesNo(form.sameCountryResidenceConfirmation)),
+      field("tenPrint", "Have you been ten-printed?", yesNo(form.fingerprintsProvidedConfirmation)),
+      field("lostVisaQ", "Has your U.S. visa ever been lost or stolen?", yesNo(form.lostVisaConfirmation)),
+      field("lostVisa", "Explain Lost/Stolen Visa", form.lostVisaDetails ?? ""),
+      field("canceledQ", "Has your U.S. visa ever been cancelled or revoked?", yesNo(form.canceledVisaConfirmation)),
+      field("canceled", "Explain Cancelled/Revoked Visa", form.canceledVisaDetails ?? ""),
+      field("deniedQ", "Have you ever been refused a U.S. visa, or been refused admission to the United States, or withdrawn your application for admission at the port of entry?", yesNo(form.deniedVisaConfirmation)),
+      field("denied", "Explain Refusal", form.deniedVisaDetails ?? ""),
+      field("consularPost", "Consular Post", form.consularPost ?? ""),
+      field("deniedVisaType", "Type of Visa Denied", form.deniedVisaType ?? ""),
+      field("estaQ", "Have you ever been denied travel authorization through ESTA?", yesNo(form.ESTAVisaDeniedConfirmation)),
+      field("petitionQ", "Has anyone ever filed an immigrant petition on your behalf with the United States Citizenship and Immigration Services?", yesNo(form.immigrationRequestByAnotherPersonConfirmation)),
+      field("petition", "Explain Immigrant Petition", form.immigrationRequestByAnotherPersonDetails ?? ""),
     ],
     uscontact: [
       field("hasContact", "Do you have a U.S. point of contact?", yesNo(form.hasUSAOrganizationOrResident)),
-      field("contactName", "Contact Name / Organization", upper(form.organizationOrUSAResidentName)),
-      field("contactRel", "Relationship", form.organizationOrUSAResidentRelation ?? ""),
-      field("contactAddress", "Street Address", form.organizationOrUSAResidentAddress ?? ""),
+      field("contactSurname", "Contact Person Surnames", upper(contactPersonLast)),
+      field("contactGiven", "Contact Person Given Names", upper(contactPersonFirst)),
+      field("contactOrg", "Organization Name", contactOrgName),
+      field("contactRel", "Relationship to You", form.organizationOrUSAResidentRelation ?? ""),
+      field("contactAddress", "Street Address (Line 1)", form.organizationOrUSAResidentAddress ?? ""),
       field("contactZip", "ZIP Code", form.organizationOrUSAResidentZipCode ?? ""),
       field("contactCity", "City", upper(form.organizationOrUSAResidentCity)),
       field("contactState", "State", form.organizationOrUSAResidentState ?? ""),
-      field("contactTel", "Phone", form.organizationOrUSAResidentTel ?? ""),
-      field("contactEmail", "Email", form.organizationOrUSAResidentEmail ?? ""),
+      field("contactTel", "Phone Number", form.organizationOrUSAResidentTel ?? ""),
+      field("contactEmail", "Email Address", form.organizationOrUSAResidentEmail ?? ""),
     ],
     family: [
-      field("fatherGiven", "Father Given Names", upper(parentParts(form, "father").firstName)),
       field("fatherSurname", "Father Surnames", upper(parentParts(form, "father").lastName)),
+      field("fatherGiven", "Father Given Names", upper(parentParts(form, "father").firstName)),
       field("fatherDob", "Father Date of Birth", displayDate(form.fatherBirthdate), undefined, ceacDate(form.fatherBirthdate)),
       field("fatherUsa", "Is your father in the U.S.?", yesNo(form.fatherLiveInTheUSAConfirmation)),
-      field("fatherStatus", "Father U.S. status", form.fatherUSASituation ?? ""),
-      field("motherGiven", "Mother Given Names", upper(parentParts(form, "mother").firstName)),
+      field("fatherStatus", "Father Status", form.fatherUSASituation ?? ""),
       field("motherSurname", "Mother Surnames", upper(parentParts(form, "mother").lastName)),
+      field("motherGiven", "Mother Given Names", upper(parentParts(form, "mother").firstName)),
       field("motherDob", "Mother Date of Birth", displayDate(form.motherBirthdate), undefined, ceacDate(form.motherBirthdate)),
       field("motherUsa", "Is your mother in the U.S.?", yesNo(form.motherLiveInTheUSAConfirmation)),
-      field("motherStatus", "Mother U.S. status", form.motherUSASituation ?? ""),
-      field("relativesQ", "Immediate relatives in the U.S.?", yesNo(form.familyLivingInTheUSAConfirmation)),
-      field(
-        "relatives",
-        "Relatives in the U.S.",
-        familyUsa.map((item) => `${upper(item.name)} — ${item.relation} — ${item.situation}`).join(" | "),
-      ),
-      field("spouseName", "Spouse / Partner Full Name", upper(form.partnerCompleteName)),
+      field("motherStatus", "Mother Status", form.motherUSASituation ?? ""),
+      field("relativesQ", "Do you have any immediate relatives, not including parents, in the U.S.?", yesNo(form.familyLivingInTheUSAConfirmation)),
+      ...familyUsa.flatMap((item, index) => {
+        const n = index + 1;
+        const parts = relativeParts(item);
+        return [
+          field(`relative${n}Surname`, `Relative ${n} Surnames`, upper(parts.lastName)),
+          field(`relative${n}Given`, `Relative ${n} Given Names`, upper(parts.firstName)),
+          field(`relative${n}Relation`, `Relative ${n} Relationship`, item.relation ?? ""),
+          field(`relative${n}Status`, `Relative ${n} Status`, item.situation ?? ""),
+        ];
+      }),
+      field("spouseSurname", "Spouse Surnames", upper(partner.lastName)),
+      field("spouseGiven", "Spouse Given Names", upper(partner.firstName)),
       field("spouseDob", "Spouse Date of Birth", displayDate(form.partnerBirthdate), undefined, ceacDate(form.partnerBirthdate)),
       field("spouseNat", "Spouse Nationality", form.partnerNationality ?? ""),
       field("spouseCity", "Spouse City of Birth", upper(form.partnerCity)),
-      field("spouseState", "Spouse State of Birth", upper(form.partnerState)),
-      field("spouseCountry", "Spouse Country of Birth", form.partnerCountry ?? ""),
-      field("unionDate", "Date of Marriage / Union", displayDate(form.unionDate), undefined, ceacDate(form.unionDate)),
-      field("divorceDate", "Date of Divorce / Separation", displayDate(form.divorceDate), undefined, ceacDate(form.divorceDate)),
+      field("spouseState", "Spouse State/Province of Birth", upper(form.partnerState)),
+      field("spouseCountry", "Spouse Country/Region of Birth", form.partnerCountry ?? ""),
+      field("unionDate", "Date of Marriage", displayDate(form.unionDate), undefined, ceacDate(form.unionDate)),
+      field("divorceDate", "Date Marriage Ended", displayDate(form.divorceDate), undefined, ceacDate(form.divorceDate)),
     ],
     work: [
-      field("occupation", "Primary Occupation", form.occupation ?? ""),
+      field("occupation", "Primary Occupation", occupationCeac(form.occupation)),
       field("employer", "Present Employer or School Name", upper(form.companyOrBossName)),
+      field("employerStreet1", "Employer Street Address (Line 1)", upper(form.companyAddress)),
+      field("employerCity", "Employer City", upper(form.companyCity)),
+      field("employerState", "Employer State/Province", upper(form.companyState)),
+      field("employerPostal", "Employer Postal Zone/ZIP Code", form.companyCep ?? ""),
+      field("employerCountry", "Employer Country/Region", form.companyCountry ?? ""),
+      field("employerTel", "Employer Phone Number", form.companyTel ?? ""),
       field("jobTitle", "Job Title", form.office ?? ""),
-      field(
-        "employerAddress",
-        "Employer Address",
-        [form.companyAddress, form.companyCity, form.companyState, form.companyCountry, form.companyCep]
-          .filter(Boolean)
-          .join(", "),
-      ),
-      field("employerTel", "Employer Phone", form.companyTel ?? ""),
-      field("startDate", "Start Date", displayDate(form.admissionDate), undefined, ceacDate(form.admissionDate)),
-      field("retireeDate", "Retirement Date", displayDate(form.retireeDate), undefined, ceacDate(form.retireeDate)),
-      field("salary", "Monthly Income", form.monthlySalary ?? ""),
-      field("duties", "Briefly describe your duties", form.jobDetails ?? ""),
+      field("startDate", "Date of Arrival / Start Date", displayDate(form.admissionDate), undefined, ceacDate(form.admissionDate)),
+      field("retireeDate", "Date of Retirement", displayDate(form.retireeDate), undefined, ceacDate(form.retireeDate)),
+      field("salary", "Monthly Salary in Local Currency (if employed)", form.monthlySalary ?? ""),
+      field("duties", "Describe Your Duties", form.jobDetails ?? ""),
       field("prevQ", "Were you previously employed?", yesNo(form.previousJobConfirmation)),
-      ...previousJobs.map((job, index) =>
-        field(
-          `prevJob${index + 1}`,
-          `Previous employer ${index + 1}`,
-          formatPreviousJob(job, displayDate),
-          undefined,
-          formatPreviousJob(job, ceacDate),
-        ),
+      ...previousJobs.flatMap((job, index) => {
+        const n = index + 1;
+        const supervisor = supervisorParts(job);
+        return [
+          field(`prevJob${n}Employer`, `Previous Employer ${n} Name`, upper(job.companyName)),
+          field(`prevJob${n}Street1`, `Previous Employer ${n} Street Address`, upper(job.companyAddress)),
+          field(`prevJob${n}City`, `Previous Employer ${n} City`, upper(job.companyCity)),
+          field(`prevJob${n}State`, `Previous Employer ${n} State/Province`, upper(job.companyState)),
+          field(`prevJob${n}Postal`, `Previous Employer ${n} Postal/ZIP`, job.companyCep ?? ""),
+          field(`prevJob${n}Country`, `Previous Employer ${n} Country/Region`, job.companyCountry ?? ""),
+          field(`prevJob${n}Tel`, `Previous Employer ${n} Phone`, job.companyTel ?? ""),
+          field(`prevJob${n}Title`, `Previous Job Title ${n}`, job.office ?? ""),
+          field(`prevJob${n}SupervisorSurname`, `Supervisor ${n} Surnames`, upper(supervisor.lastName)),
+          field(`prevJob${n}SupervisorGiven`, `Supervisor ${n} Given Names`, upper(supervisor.firstName)),
+          field(
+            `prevJob${n}From`,
+            `Previous Employment ${n} From`,
+            displayDate(job.admissionDate),
+            undefined,
+            ceacDate(job.admissionDate),
+          ),
+          field(
+            `prevJob${n}To`,
+            `Previous Employment ${n} To`,
+            displayDate(job.resignationDate),
+            undefined,
+            ceacDate(job.resignationDate),
+          ),
+          field(`prevJob${n}Duties`, `Previous Duties ${n}`, job.jobDescription ?? ""),
+        ];
+      }),
+      ...courses.flatMap((course, index) => {
+        const n = index + 1;
+        return [
+          field(`education${n}School`, `School Name ${n}`, upper(course.institutionName)),
+          field(`education${n}Street1`, `School Street Address ${n}`, upper(course.address)),
+          field(`education${n}City`, `School City ${n}`, upper(course.city)),
+          field(`education${n}State`, `School State/Province ${n}`, upper(course.state)),
+          field(`education${n}Postal`, `School Postal/ZIP ${n}`, course.cep ?? ""),
+          field(`education${n}Country`, `School Country/Region ${n}`, course.country ?? ""),
+          field(`education${n}Course`, `Course of Study ${n}`, course.courseName ?? ""),
+          field(
+            `education${n}From`,
+            `Education ${n} From`,
+            displayDate(course.initialDate),
+            undefined,
+            ceacDate(course.initialDate),
+          ),
+          field(
+            `education${n}To`,
+            `Education ${n} To`,
+            displayDate(course.finishDate),
+            undefined,
+            ceacDate(course.finishDate),
+          ),
+        ];
+      }),
+      field("tribeQ", "Do you belong to a clan or tribe?", yesNo(form.tribeParticipateConfirmation)),
+      field("tribeName", "Clan or Tribe Name", upper(formExt.tribeName)),
+      ...languages.map((lang, index) =>
+        field(`language${index + 1}`, `Language Name ${index + 1}`, lang),
       ),
-      ...courses.map((course, index) =>
-        field(
-          `education${index + 1}`,
-          `Education ${index + 1}`,
-          formatCourse(course, displayDate),
-          undefined,
-          formatCourse(course, ceacDate),
-        ),
+      field("travelQ", "Have you traveled to any countries/regions within the last five years?", yesNo(form.fiveYearsOtherCountryTravelsConfirmation)),
+      ...travels.map((country, index) =>
+        field(`travelCountry${index + 1}`, `Country/Region Visited ${index + 1}`, country),
       ),
-      field("tribeQ", "Clan or tribe?", yesNo(form.tribeParticipateConfirmation)),
-      field("languages", "Languages spoken", languages.join(" | ")),
-      field("travelQ", "Traveled to other countries in last 5 years?", yesNo(form.fiveYearsOtherCountryTravelsConfirmation)),
-      field("travelList", "Countries visited", travels.join(" | ")),
-      field("orgQ", "Belonged to any organization?", yesNo(form.socialOrganizationConfirmation)),
-      field("orgs", "Organizations", orgs.join(" | ")),
-      field("weaponQ", "Specialized skills / firearms training?", yesNo(form.weaponTrainingConfirmation)),
-      field("weapon", "Training explanation", form.weaponTrainingDetails ?? ""),
-      field("militaryQ", "Served in the military?", yesNo(form.militaryServiceConfirmation)),
-      field("militaryCountry", "Military country", form.militaryServiceCountry ?? ""),
-      field("militaryLocal", "Military location", form.militaryServiceLocal ?? ""),
-      field("militaryRank", "Rank", form.militaryServicePatent ?? ""),
-      field("militarySpec", "Specialty", form.militaryServiceSpecialty ?? ""),
-      field("militaryStart", "Military start", displayDate(form.militaryServiceStartDate), undefined, ceacDate(form.militaryServiceStartDate)),
-      field("militaryEnd", "Military end", displayDate(form.militaryServiceEndDate), undefined, ceacDate(form.militaryServiceEndDate)),
-      field("insurgentQ", "Served in insurgent / rebel group?", yesNo(form.insurgencyOrganizationConfirmation)),
-      field("insurgent", "Insurgent explanation", form.insurgencyOrganizationDetails ?? ""),
+      field("orgQ", "Have you belonged to, contributed to, or worked for any professional, social, or charitable organization?", yesNo(form.socialOrganizationConfirmation)),
+      ...orgs.map((org, index) =>
+        field(`org${index + 1}`, `Organization Name ${index + 1}`, org),
+      ),
+      field("weaponQ", "Do you have any specialized skills or training, including firearms, explosives, nuclear, biological, or chemical experience?", yesNo(form.weaponTrainingConfirmation)),
+      field("weapon", "Explain Specialized Skills/Training", form.weaponTrainingDetails ?? ""),
+      field("militaryQ", "Have you ever served in the military?", yesNo(form.militaryServiceConfirmation)),
+      field("militaryCountry", "Military Country/Region", form.militaryServiceCountry ?? ""),
+      field("militaryBranch", "Branch of Service", form.militaryServiceLocal ?? ""),
+      field("militaryRank", "Rank/Position", form.militaryServicePatent ?? ""),
+      field("militarySpec", "Military Specialty", form.militaryServiceSpecialty ?? ""),
+      field("militaryStart", "Date of Service From", displayDate(form.militaryServiceStartDate), undefined, ceacDate(form.militaryServiceStartDate)),
+      field("militaryEnd", "Date of Service To", displayDate(form.militaryServiceEndDate), undefined, ceacDate(form.militaryServiceEndDate)),
+      field("insurgentQ", "Have you ever served in, been a member of, or been associated with a paramilitary unit, vigilante unit, rebel group, guerrilla group, or organization engaged in armed conflict?", yesNo(form.insurgencyOrganizationConfirmation)),
+      field("insurgent", "Explain Paramilitary/Insurgent Association", form.insurgencyOrganizationDetails ?? ""),
     ],
     security: [
       field("diseaseQ", "Communicable disease?", yesNo(form.contagiousDiseaseConfirmation)),

@@ -1,6 +1,6 @@
 /**
  * Preenche campos da página atual do CEAC com o pacote enviado pelo admin.
- * v1.5.5 — aliases mailing estruturado, passaporte, viagens anteriores e segurança.
+ * v1.5.6 — campos atômicos 1:1 CEAC; DNA só no match; aliases dinâmicos.
  * Não avança páginas e não toca em captcha.
  */
 
@@ -15,9 +15,9 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     given: ["givenname", "tbxgiven", "given_name", "firstname", "applgiven"],
     native: ["nativealphabet", "fullname", "fullnamenative", "nafullname"],
     warName: ["warname", "telecodevalue", "otherwarname"],
-    otherNamesQ: ["othername", "other_names", "usedothername", "alias"],
-    otherNames: ["othername", "aliases", "maiden"],
-    telecode: ["telecode"],
+    otherNamesQ: ["usedothernames", "everusedothername", "othernamesind", "aliasind"],
+    telecode: ["telecodequestion", "telecodeind", "hastelcode"],
+    telecodeName: ["telecodevalue", "telecodename", "warname", "otherwarname"],
     sex: ["sex", "gender", "rblsex", "ddlsex"],
     marital: ["marital", "ddlmarital"],
     dob: ["dateofbirth", "dob", "birthdate", "ddlbirth"],
@@ -33,14 +33,15 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     nationalId: ["nationalid", "identificationnumber", "nationalidentification"],
     ssn: ["socialsecurity", "ussocial", "ssn"],
     itin: ["taxpayer", "itin", "ustax"],
-    street: ["streetaddress", "homeaddress", "address1", "tbxstreet"],
+    street1: ["streetaddress1", "homeaddress1", "address1", "tbxstreet", "homestreet"],
+    street2: ["streetaddress2", "homeaddress2", "address2", "homestreet2"],
     city: ["homecity", "tbxcity", "applcity"],
     state: ["homestate", "tbxstate", "applstate", "province"],
     postal: ["postal", "zipcode", "tbxzip", "zip"],
     country: ["homecountry", "addresscountry", "applcountry"],
-    mailingQ: ["mailingaddress", "sameasmailing", "mailaddresssame"],
-    mailing: ["mailingaddressline", "mailaddress", "mailingstreet"],
-    mailingStreet: ["mailingstreet", "mailstreet", "mailaddress1"],
+    mailingQ: ["sameasmailing", "mailaddresssame", "mailingaddresssame"],
+    mailingStreet1: ["mailingstreet1", "mailstreet1", "mailaddress1", "mailingaddress1"],
+    mailingStreet2: ["mailingstreet2", "mailstreet2", "mailaddress2", "mailingaddress2"],
     mailingCity: ["mailingcity", "mailcity"],
     mailingState: ["mailingstate", "mailstate", "mailprovince"],
     mailingPostal: ["mailingpostal", "mailzip", "mailingzip"],
@@ -63,29 +64,72 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     arriveDate: ["dateofarrival", "intendedarrival", "arrivaldate"],
     arriveCity: ["arrivalcity", "arrivecity"],
     departDate: ["dateofdeparture", "intendeddeparture", "departuredate"],
-    length: ["lengthofstay", "intendedlength"],
+    lengthNumber: ["lengthofstay", "intendedlength", "numlength"],
+    lengthUnit: ["lengthofstayunit", "stayunit", "ddllength"],
     stayAddress: ["usstreet", "usaddress", "addressintheus"],
     stayCity: ["uscity", "cityintheus"],
     stayState: ["usstate", "stateintheus"],
     stayZip: ["uszip", "zipintheus"],
-    payer: ["paying", "whopays", "personpaying"],
+    payer: ["paying", "whopays", "personpaying", "whospaying"],
+    payerSurname: ["payersurname", "payingsurname", "personpayingsurname"],
+    payerGiven: ["payergiven", "payinggiven", "personpayinggiven"],
+    payerOrg: ["payingcompany", "payerorganization", "companypaying"],
+    payerTel: ["payerphone", "payingphone", "personpayingphone"],
+    payerEmail: ["payeremail", "payingemail"],
+    payerRelation: ["payerrelationship", "payingrelationship"],
+    payerStreet1: ["payerstreet", "payingaddress", "personpayingaddress"],
+    payerCity: ["payercity", "payingcity"],
+    payerState: ["payerstate", "payingstate"],
+    payerZip: ["payerzip", "payingzip", "payerpostal"],
+    payerCountry: ["payercountry", "payingcountry"],
     othersQ: ["travelingwith", "otherpersonstraveling", "companions"],
     groupQ: ["partofgroup", "groupororganization"],
     groupName: ["groupname"],
     fatherGiven: ["fathersgiven", "fathergiven", "fatherfirstname"],
     fatherSurname: ["fatherssurname", "fathersurname", "fatherlastname"],
-    fatherName: ["fatherfullname", "fathername"],
     motherGiven: ["mothersgiven", "mothergiven", "motherfirstname"],
     motherSurname: ["motherssurname", "mothersurname", "motherlastname"],
-    motherName: ["motherfullname", "mothername"],
+    spouseSurname: ["spousesurname", "spouselastname", "partnersurname"],
+    spouseGiven: ["spousegiven", "spousefirstname", "partnergiven"],
+    contactSurname: ["contactsurname", "uscontactsurname", "pocsurname"],
+    contactGiven: ["contactgiven", "uscontactgiven", "pocgiven"],
+    contactOrg: ["contactorganization", "organizationname", "pocorganization"],
+    contactRel: ["contactrelationship", "pocrelationship"],
+    contactAddress: ["contactstreet", "uscontactaddress", "pocaddress"],
+    contactZip: ["contactzip", "uscontactzip", "poczip"],
+    contactCity: ["contactcity", "uscontactcity", "poccity"],
+    contactState: ["contactstate", "uscontactstate", "pocstate"],
+    contactTel: ["contactphone", "uscontactphone", "pocphone"],
+    contactEmail: ["contactemail", "uscontactemail", "pocemail"],
     beenQ: ["beenintheus", "everbeeninus", "previousustravel"],
+    licenseQ: ["driverlicense", "usdriver", "heldlicense"],
+    licenseNumber: ["licensenumber", "driverlicensenumber", "dlnumber"],
+    licenseState: ["licensestate", "driverlicensestate", "dlstate"],
     visaQ: ["issuedusvisa", "everissuedvisa"],
     visaNumber: ["visanumber"],
     stillHaveVisaQ: ["stillhavevisa", "possessvisa", "visastillvalid"],
     newVisaQ: ["samecountrylocation", "newvisasamecountry", "applyingfromsame"],
     consularPost: ["consularpost", "postwherevisa", "embassywhere"],
     deniedVisaType: ["deniedvisatype", "visatyperefused", "typeofvisadenied"],
+    occupation: ["primaryoccupation", "ddloccupation", "occupation"],
+    employer: ["employername", "presentemployer", "schoolname"],
+    employerStreet1: ["employerstreet", "employeraddress1", "workstreet"],
+    employerCity: ["employercity", "workcity"],
+    employerState: ["employerstate", "workstate"],
+    employerPostal: ["employerzip", "employerpostal", "workzip"],
+    employerCountry: ["employercountry", "workcountry"],
+    employerTel: ["employerphone", "workphoneemployer"],
+    jobTitle: ["jobtitle", "presentjobtitle"],
+    startDate: ["dateemployed", "employmentstartdate", "startdate"],
     retireeDate: ["retirementdate", "retiredate", "dateofretirement"],
+    salary: ["monthlysalary", "salary"],
+    duties: ["describe duties", "jobduties", "duties"],
+    prevQ: ["previouslyemployed", "prioremployment"],
+    tribeQ: ["clanortribe", "belongtoclan", "tribe"],
+    tribeName: ["clanname", "tribename"],
+    weaponQ: ["specializedskills", "firearmstraining"],
+    militaryQ: ["servedmilitary", "militaryservice"],
+    insurgentQ: ["paramilitary", "rebelgroup", "insurgent"],
     helpTrafficQ: ["aidedtrafficking", "helptrafficking", "traffickingaid"],
     parentTrafficQ: ["parenttrafficking", "spousetrafficking"],
     financialQ: ["financialassistance", "terrorismfinancial"],
@@ -99,26 +143,90 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     custodyQ: ["childcustody", "custodyviolation"],
     lawViolationQ: ["violateduslaw", "lawviolationinus"],
     avoidTaxQ: ["avoidtax", "taxavoidance", "avoidedtaxes"],
+    diseaseQ: ["communicabledisease", "disease"],
+    mentalQ: ["mentaldisorder", "physicaldisorder"],
+    crimeQ: ["arrested", "convicted"],
+    drugsQ: ["controlledsubstance", "drugs"],
+    lawQ: ["violatedlaw", "lawviolate"],
+    prostitutionQ: ["prostitution"],
+    laundryQ: ["moneylaundering"],
+    trafficQ: ["humantrafficking", "trafficking"],
+    spyQ: ["espionage", "illegalactivity"],
+    terrorQ: ["terroristactivity", "terrorism"],
+    genocideQ: ["genocide"],
+    tortureQ: ["torture"],
+    fraudQ: ["visafraud", "immigrationfraud"],
+    deportedQ: ["removed", "deported"],
+    // Padrões dinâmicos (otherName1Surname → otherNameNSurname)
+    otherNameNSurname: ["othersurname", "aliassurname", "otherlastname"],
+    otherNameNGiven: ["othergiven", "aliasgiven", "otherfirstname"],
+    visitNDate: ["datearrived", "arrivaldate", "arrivedate"],
+    visitNLengthNumber: ["lengthofstay", "staylength"],
+    visitNLengthUnit: ["lengthunit", "stayunit"],
+    companionNSurname: ["companionsurname", "travelsurname"],
+    companionNGiven: ["companiongiven", "travelgiven"],
+    companionNRelation: ["companionrelationship", "travelrelationship"],
+    relativeNSurname: ["relativesurname", "immediaterelativesurname"],
+    relativeNGiven: ["relativegiven", "immediaterelativegiven"],
+    relativeNRelation: ["relativerelationship"],
+    relativeNStatus: ["relativestatus", "immigrationstatus"],
+    prevJobNEmployer: ["employername", "previousemployer"],
+    prevJobNStreet1: ["employerstreet", "employeraddress"],
+    prevJobNCity: ["employercity"],
+    prevJobNState: ["employerstate"],
+    prevJobNPostal: ["employerzip", "employerpostal"],
+    prevJobNCountry: ["employercountry"],
+    prevJobNTel: ["employerphone"],
+    prevJobNTitle: ["jobtitle"],
+    prevJobNSupervisorSurname: ["supervisorsurname", "supervisorlastname"],
+    prevJobNSupervisorGiven: ["supervisorgiven", "supervisorfirstname"],
+    prevJobNFrom: ["employfrom", "datefrom"],
+    prevJobNTo: ["employto", "dateto"],
+    prevJobNDuties: ["duties", "jobduties"],
+    educationNSchool: ["schoolname", "institutionname"],
+    educationNStreet1: ["schoolstreet", "schooladdress"],
+    educationNCity: ["schoolcity"],
+    educationNState: ["schoolstate"],
+    educationNPostal: ["schoolzip", "schoolpostal"],
+    educationNCountry: ["schoolcountry"],
+    educationNCourse: ["courseofstudy", "coursename"],
+    educationNFrom: ["attendancefrom", "datefrom"],
+    educationNTo: ["attendanceto", "dateto"],
+    languageN: ["languagename", "language"],
+    travelCountryN: ["countryvisited", "travelcountry"],
+    orgN: ["organizationname", "orgname"],
+    otherPhoneN: ["additionalphone", "otherphone"],
+    socialPlatformN: ["socialmediaprovider", "platform"],
+    socialIdN: ["socialmediaidentifier", "socialhandle"],
   };
 
   const VALUE_MAP = {
     casado: "married",
     "casado(a)": "married",
     casada: "married",
+    married: "married",
     solteiro: "single",
     "solteiro(a)": "single",
     solteira: "single",
+    single: "single",
     divorciado: "divorced",
     "divorciado(a)": "divorced",
     divorciada: "divorced",
+    divorced: "divorced",
     viuvo: "widowed",
     "viuavo(a)": "widowed",
     "viuvo(a)": "widowed",
     viuva: "widowed",
+    widowed: "widowed",
     separado: "separated",
     "separado(a)": "separated",
+    separated: "separated",
     uniao: "common law marriage",
     "uniao estavel": "common law marriage",
+    "common law marriage": "common law marriage",
+    "civil union/domestic partnership": "civil union/domestic partnership",
+    parceiro: "civil union/domestic partnership",
+    domestico: "civil union/domestic partnership",
     masculino: "male",
     feminino: "female",
     sim: "yes",
@@ -127,6 +235,30 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     female: "female",
     yes: "yes",
     no: "no",
+    "eu mesmo": "self",
+    self: "self",
+    "outra pessoa": "other person",
+    "other person": "other person",
+    empregador: "present employer",
+    "present employer": "present employer",
+    "outra empresa": "other company",
+    "other company": "other company",
+    "dia(s)": "day(s)",
+    "day(s)": "day(s)",
+    "semana(s)": "week(s)",
+    "week(s)": "week(s)",
+    "mes(es)": "month(s)",
+    "mês(es)": "month(s)",
+    "month(s)": "month(s)",
+    "ano(s)": "year(s)",
+    "year(s)": "year(s)",
+    business: "business",
+    employed: "employed",
+    "self employed": "self employed",
+    student: "student",
+    "not employed": "not employed",
+    retired: "retired",
+    other: "other",
   };
 
   function normalize(text) {
@@ -262,8 +394,24 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     return Math.round((hits / needleParts.length) * 70);
   }
 
+  function resolveAliasKey(fieldId) {
+    const id = String(fieldId || "");
+    if (FIELD_ALIASES[id]) {
+      return id;
+    }
+    const withN = id.replace(/\d+/g, "N");
+    if (FIELD_ALIASES[withN]) {
+      return withN;
+    }
+    const noNum = id.replace(/\d+/g, "");
+    if (FIELD_ALIASES[noNum]) {
+      return noNum;
+    }
+    return id;
+  }
+
   function aliasScore(el, fieldId) {
-    const aliases = FIELD_ALIASES[fieldId];
+    const aliases = FIELD_ALIASES[resolveAliasKey(fieldId)];
     if (!aliases?.length) {
       return 0;
     }
@@ -574,11 +722,6 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
       return { ok: true, reason: "data" };
     }
 
-    // DNA primeiro (checkbox), antes de tentar texto.
-    if (fillDoesNotApplyNear(controls, used, null, displayValue)) {
-      return { ok: true, reason: "dna" };
-    }
-
     if (fillRadioOrCheckbox(controls, used, labelNeedle, displayValue, fieldId)) {
       return { ok: true, reason: "radio" };
     }
@@ -603,10 +746,14 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     }
 
     if (!best || bestScore < 35) {
+      // DNA só depois de falhar match de texto — e nunca no 1º checkbox cego da página.
+      if (fillDoesNotApplyNear(controls, used, null, displayValue)) {
+        return { ok: true, reason: "dna" };
+      }
       return { ok: false, reason: "sem match" };
     }
 
-    // Se valor é DNA e há checkbox ao lado, marca DNA em vez de escrever no input.
+    // DNA apenas no controle matched (mesma linha).
     if (fillDoesNotApplyNear(controls, used, best, displayValue)) {
       return { ok: true, reason: "dna" };
     }

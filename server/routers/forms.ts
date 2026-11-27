@@ -329,6 +329,7 @@ export const formsRouter = router({
           fullNameNative: true,
           otherNamesConfirmation: true,
           otherNames: true,
+          otherNamesParts: true,
           sex: true,
           maritalStatus: true,
           birthDate: true,
@@ -371,6 +372,14 @@ export const formsRouter = router({
           fullNameNative: z.string().optional(),
           otherNamesConfirmation: z.enum(["Sim", "Não"]),
           otherNames: z.array(z.string().min(1)).nullish(),
+          otherNamesParts: z
+            .array(
+              z.object({
+                firstName: z.string().min(1),
+                lastName: z.string().min(1),
+              }),
+            )
+            .nullish(),
           sex: z.string().min(1),
           maritalStatus: z.string().min(1),
           birthDate: z.date(),
@@ -397,6 +406,7 @@ export const formsRouter = router({
               otherNationalityCountry,
               otherNamesConfirmation,
               otherNames,
+              otherNamesParts,
               warNameConfirmation,
               warName,
             },
@@ -432,11 +442,15 @@ export const formsRouter = router({
               });
             }
 
-            if (otherNamesConfirmation === "Sim" && otherNames && otherNames.length === 0) {
+            if (
+              otherNamesConfirmation === "Sim" &&
+              (!otherNamesParts || otherNamesParts.length === 0) &&
+              (!otherNames || otherNames.length === 0)
+            ) {
               ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 message: "Campo vazio, preencha para prosseguir",
-                path: ["otherNames"],
+                path: ["otherNamesParts"],
               });
             }
 
@@ -466,6 +480,7 @@ export const formsRouter = router({
         fullNameNative,
         otherNamesConfirmation,
         otherNames: otherNamesRaw,
+        otherNamesParts: otherNamesPartsRaw,
         sex,
         maritalStatus,
         birthDate,
@@ -482,7 +497,14 @@ export const formsRouter = router({
         USSocialSecurityNumber,
         USTaxpayerIDNumber,
       } = opts.input;
-      const otherNames = otherNamesRaw ?? undefined;
+      const otherNamesParts = otherNamesPartsRaw ?? undefined;
+      const otherNames =
+        otherNamesRaw ??
+        (otherNamesParts
+          ? otherNamesParts
+              .map((part) => [part.firstName, part.lastName].filter(Boolean).join(" ").trim())
+              .filter(Boolean)
+          : undefined);
 
       await assertTitularIdentity(profileId, firstName, lastName, cpf);
 
@@ -577,6 +599,7 @@ export const formsRouter = router({
           fullNameNative: fullNameNative?.trim() ? fullNameNative.trim() : null,
           otherNamesConfirmation: otherNamesConfirmation === "Sim",
           otherNames,
+          otherNamesParts: otherNamesParts ?? [],
           sex,
           maritalStatus,
           birthDate,
@@ -610,6 +633,14 @@ export const formsRouter = router({
         fullNameNative: z.string().nullable().optional(),
         otherNamesConfirmation: z.enum(["Sim", "Não"]).nullable(),
         otherNames: z.array(z.string().min(1)).nullish(),
+        otherNamesParts: z
+          .array(
+            z.object({
+              firstName: z.string(),
+              lastName: z.string(),
+            }),
+          )
+          .nullish(),
         sex: z.string().optional(),
         maritalStatus: z.string().optional(),
         birthDate: z.date().nullable(),
@@ -639,6 +670,7 @@ export const formsRouter = router({
         fullNameNative,
         otherNamesConfirmation,
         otherNames: otherNamesRaw,
+        otherNamesParts: otherNamesPartsRaw,
         sex,
         maritalStatus,
         birthDate,
@@ -655,7 +687,14 @@ export const formsRouter = router({
         USSocialSecurityNumber,
         USTaxpayerIDNumber,
       } = opts.input;
-      const otherNames = otherNamesRaw ?? undefined;
+      const otherNamesParts = otherNamesPartsRaw ?? undefined;
+      const otherNames =
+        otherNamesRaw ??
+        (otherNamesParts
+          ? otherNamesParts
+              .map((part) => [part.firstName, part.lastName].filter(Boolean).join(" ").trim())
+              .filter(Boolean)
+          : undefined);
 
       const profile = await prisma.profile.findUnique({
         where: {
@@ -695,6 +734,7 @@ export const formsRouter = router({
           fullNameNative: fullNameNative?.trim() ? fullNameNative.trim() : null,
           otherNamesConfirmation: otherNamesConfirmation === "Sim",
           otherNames,
+          otherNamesParts: otherNamesParts ?? [],
           sex,
           maritalStatus,
           birthDate,
@@ -1375,8 +1415,15 @@ export const formsRouter = router({
           USAState: true,
           payer: true,
           payerNameOrCompany: true,
+          payerFirstName: true,
+          payerLastName: true,
           payerTel: true,
           payerAddress: true,
+          payerStreet: true,
+          payerCity: true,
+          payerState: true,
+          payerZip: true,
+          payerCountry: true,
           payerRelation: true,
           payerEmail: true,
         },
@@ -1415,8 +1462,15 @@ export const formsRouter = router({
           USAState: z.string(),
           payer: z.string(),
           payerNameOrCompany: z.string(),
+          payerFirstName: z.string().optional(),
+          payerLastName: z.string().optional(),
           payerTel: z.string(),
           payerAddress: z.string(),
+          payerStreet: z.string().optional(),
+          payerCity: z.string().optional(),
+          payerState: z.string().optional(),
+          payerZip: z.string().optional(),
+          payerCountry: z.string().optional(),
           payerRelation: z.string(),
           payerEmail: z.string().trim(),
         })
@@ -1430,8 +1484,11 @@ export const formsRouter = router({
               USAState,
               payer,
               payerNameOrCompany,
+              payerFirstName,
+              payerLastName,
               payerTel,
               payerAddress,
+              payerStreet,
               payerRelation,
               payerEmail,
             },
@@ -1469,7 +1526,23 @@ export const formsRouter = router({
               });
             }
 
-            if ((payer === "Outra pessoa" || payer === "Outra Empresa") && payerNameOrCompany.length === 0) {
+            if (payer === "Outra pessoa" && (!payerFirstName || payerFirstName.length === 0)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Campo vazio, preencha para prosseguir",
+                path: ["payerFirstName"],
+              });
+            }
+
+            if (payer === "Outra pessoa" && (!payerLastName || payerLastName.length === 0)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Campo vazio, preencha para prosseguir",
+                path: ["payerLastName"],
+              });
+            }
+
+            if (payer === "Outra Empresa" && payerNameOrCompany.length === 0) {
               ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 message: "Campo vazio, preencha para prosseguir",
@@ -1485,11 +1558,15 @@ export const formsRouter = router({
               });
             }
 
-            if ((payer === "Outra pessoa" || payer === "Outra Empresa") && payerAddress.length === 0) {
+            if (
+              (payer === "Outra pessoa" || payer === "Outra Empresa") &&
+              (!payerStreet || payerStreet.length === 0) &&
+              payerAddress.length === 0
+            ) {
               ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 message: "Campo vazio, preencha para prosseguir",
-                path: ["payerAddress"],
+                path: ["payerStreet"],
               });
             }
 
@@ -1539,8 +1616,15 @@ export const formsRouter = router({
         USAState,
         payer,
         payerNameOrCompany,
+        payerFirstName,
+        payerLastName,
         payerTel,
         payerAddress,
+        payerStreet,
+        payerCity,
+        payerState,
+        payerZip,
+        payerCountry,
         payerRelation,
         payerEmail,
       } = opts.input;
@@ -1638,8 +1722,15 @@ export const formsRouter = router({
           USAState,
           payer,
           payerNameOrCompany,
+          payerFirstName,
+          payerLastName,
           payerTel,
           payerAddress,
+          payerStreet,
+          payerCity,
+          payerState,
+          payerZip,
+          payerCountry,
           payerRelation,
           payerEmail,
         },
@@ -1669,8 +1760,15 @@ export const formsRouter = router({
         USAState: z.string().nullable(),
         payer: z.string().nullable(),
         payerNameOrCompany: z.string().nullable(),
+        payerFirstName: z.string().nullable().optional(),
+        payerLastName: z.string().nullable().optional(),
         payerTel: z.string().nullable(),
         payerAddress: z.string().nullable(),
+        payerStreet: z.string().nullable().optional(),
+        payerCity: z.string().nullable().optional(),
+        payerState: z.string().nullable().optional(),
+        payerZip: z.string().nullable().optional(),
+        payerCountry: z.string().nullable().optional(),
         payerRelation: z.string().nullable(),
         payerEmail: z.string().trim().nullable(),
       }),
@@ -1694,8 +1792,15 @@ export const formsRouter = router({
         USAState,
         payer,
         payerNameOrCompany,
+        payerFirstName,
+        payerLastName,
         payerTel,
         payerAddress,
+        payerStreet,
+        payerCity,
+        payerState,
+        payerZip,
+        payerCountry,
         payerRelation,
         payerEmail,
       } = opts.input;
@@ -1760,8 +1865,15 @@ export const formsRouter = router({
           USAState,
           payer,
           payerNameOrCompany,
+          payerFirstName,
+          payerLastName,
           payerTel,
           payerAddress,
+          payerStreet,
+          payerCity,
+          payerState,
+          payerZip,
+          payerCountry,
           payerRelation,
           payerEmail,
         },
@@ -2078,6 +2190,8 @@ export const formsRouter = router({
             z.object({
               arriveDate: z.coerce.date(),
               estimatedTime: z.string(),
+              lengthNumber: z.number().nullable().optional(),
+              lengthUnit: z.string().nullable().optional(),
             }),
           ),
           americanLicenseToDriveConfirmation: z.enum(["Sim", "Não"]),
@@ -2345,6 +2459,8 @@ export const formsRouter = router({
           z.object({
             arriveDate: z.coerce.date().nullable(),
             estimatedTime: z.string(),
+            lengthNumber: z.number().nullable().optional(),
+            lengthUnit: z.string().nullable().optional(),
           }),
         ),
         americanLicenseToDriveConfirmation: z.enum(["Sim", "Não"]),
@@ -2472,6 +2588,9 @@ export const formsRouter = router({
         },
         select: {
           hasUSAOrganizationOrResident: true,
+          usaContactKind: true,
+          organizationOrUSAResidentFirstName: true,
+          organizationOrUSAResidentLastName: true,
           organizationOrUSAResidentName: true,
           organizationOrUSAResidentRelation: true,
           organizationOrUSAResidentAddress: true,
@@ -2499,6 +2618,9 @@ export const formsRouter = router({
         step: z.number(),
         isEditing: z.boolean(),
         hasUSAOrganizationOrResident: z.enum(["Sim", "Não"]),
+        usaContactKind: z.string().optional(),
+        organizationOrUSAResidentFirstName: z.string().optional(),
+        organizationOrUSAResidentLastName: z.string().optional(),
         organizationOrUSAResidentName: z.string(),
         organizationOrUSAResidentRelation: z.string(),
         organizationOrUSAResidentAddress: z.string(),
@@ -2515,6 +2637,9 @@ export const formsRouter = router({
         step,
         isEditing,
         hasUSAOrganizationOrResident,
+        usaContactKind,
+        organizationOrUSAResidentFirstName,
+        organizationOrUSAResidentLastName,
         organizationOrUSAResidentName,
         organizationOrUSAResidentRelation,
         organizationOrUSAResidentAddress,
@@ -2587,6 +2712,9 @@ export const formsRouter = router({
         },
         data: {
           hasUSAOrganizationOrResident: hasUSAOrganizationOrResident === "Sim",
+          usaContactKind,
+          organizationOrUSAResidentFirstName,
+          organizationOrUSAResidentLastName,
           organizationOrUSAResidentName,
           organizationOrUSAResidentRelation,
           organizationOrUSAResidentAddress,
@@ -2606,6 +2734,9 @@ export const formsRouter = router({
         profileId: z.string().min(1),
         redirectStep: z.number().optional(),
         hasUSAOrganizationOrResident: z.enum(["Sim", "Não"]),
+        usaContactKind: z.string().optional(),
+        organizationOrUSAResidentFirstName: z.string().optional(),
+        organizationOrUSAResidentLastName: z.string().optional(),
         organizationOrUSAResidentName: z.string(),
         organizationOrUSAResidentRelation: z.string(),
         organizationOrUSAResidentAddress: z.string(),
@@ -2621,6 +2752,9 @@ export const formsRouter = router({
         profileId,
         redirectStep,
         hasUSAOrganizationOrResident,
+        usaContactKind,
+        organizationOrUSAResidentFirstName,
+        organizationOrUSAResidentLastName,
         organizationOrUSAResidentName,
         organizationOrUSAResidentRelation,
         organizationOrUSAResidentAddress,
@@ -2660,6 +2794,9 @@ export const formsRouter = router({
         },
         data: {
           hasUSAOrganizationOrResident: hasUSAOrganizationOrResident === "Sim",
+          usaContactKind,
+          organizationOrUSAResidentFirstName,
+          organizationOrUSAResidentLastName,
           organizationOrUSAResidentName,
           organizationOrUSAResidentRelation,
           organizationOrUSAResidentAddress,
@@ -2704,6 +2841,8 @@ export const formsRouter = router({
           familyLivingInTheUSAConfirmation: true,
           familyLivingInTheUSA: true,
           partnerCompleteName: true,
+          partnerFirstName: true,
+          partnerLastName: true,
           partnerBirthdate: true,
           partnerNationality: true,
           partnerCity: true,
@@ -2745,12 +2884,16 @@ export const formsRouter = router({
         familyLivingInTheUSAConfirmation: z.enum(["Sim", "Não"]),
         familyLivingInTheUSA: z.array(
           z.object({
+            firstName: z.string().optional(),
+            lastName: z.string().optional(),
             name: z.string(),
             relation: z.string(),
             situation: z.string(),
           }),
         ),
         partnerCompleteName: z.string(),
+        partnerFirstName: z.string().optional(),
+        partnerLastName: z.string().optional(),
         partnerBirthdate: z.date().optional(),
         partnerNationality: z.string(),
         partnerCity: z.string(),
@@ -2780,6 +2923,8 @@ export const formsRouter = router({
         familyLivingInTheUSAConfirmation,
         familyLivingInTheUSA,
         partnerCompleteName,
+        partnerFirstName,
+        partnerLastName,
         partnerBirthdate,
         partnerNationality,
         partnerCity,
@@ -2865,6 +3010,8 @@ export const formsRouter = router({
           familyLivingInTheUSAConfirmation: familyLivingInTheUSAConfirmation === "Sim",
           familyLivingInTheUSA,
           partnerCompleteName,
+          partnerFirstName,
+          partnerLastName,
           partnerBirthdate,
           partnerNationality,
           partnerCity,
@@ -2897,12 +3044,16 @@ export const formsRouter = router({
         familyLivingInTheUSAConfirmation: z.enum(["Sim", "Não"]),
         familyLivingInTheUSA: z.array(
           z.object({
+            firstName: z.string().optional(),
+            lastName: z.string().optional(),
             name: z.string(),
             relation: z.string(),
             situation: z.string(),
           }),
         ),
         partnerCompleteName: z.string(),
+        partnerFirstName: z.string().optional(),
+        partnerLastName: z.string().optional(),
         partnerBirthdate: z.coerce.date().optional().nullable(),
         partnerNationality: z.string(),
         partnerCity: z.string(),
@@ -2931,6 +3082,8 @@ export const formsRouter = router({
         familyLivingInTheUSAConfirmation,
         familyLivingInTheUSA,
         partnerCompleteName,
+        partnerFirstName,
+        partnerLastName,
         partnerBirthdate,
         partnerNationality,
         partnerCity,
@@ -2983,6 +3136,8 @@ export const formsRouter = router({
           familyLivingInTheUSAConfirmation: familyLivingInTheUSAConfirmation === "Sim",
           familyLivingInTheUSA,
           partnerCompleteName,
+          partnerFirstName,
+          partnerLastName,
           partnerBirthdate,
           partnerNationality,
           partnerCity,
@@ -3070,6 +3225,8 @@ export const formsRouter = router({
             companyTel: z.string(),
             office: z.string(),
             supervisorName: z.string(),
+            supervisorFirstName: z.string().optional(),
+            supervisorLastName: z.string().optional(),
             admissionDate: z.coerce.date(),
             resignationDate: z.coerce.date(),
             jobDescription: z.string(),
@@ -3225,6 +3382,8 @@ export const formsRouter = router({
             companyTel: z.string(),
             office: z.string(),
             supervisorName: z.string(),
+            supervisorFirstName: z.string().optional(),
+            supervisorLastName: z.string().optional(),
             admissionDate: z.coerce.date().nullable(),
             resignationDate: z.coerce.date().nullable(),
             jobDescription: z.string(),
@@ -3333,6 +3492,7 @@ export const formsRouter = router({
         },
         select: {
           tribeParticipateConfirmation: true,
+          tribeName: true,
           languages: true,
           fiveYearsOtherCountryTravelsConfirmation: true,
           fiveYearsOtherCountryTravels: true,
@@ -3369,6 +3529,7 @@ export const formsRouter = router({
           step: z.number(),
           isEditing: z.boolean(),
           tribeParticipateConfirmation: z.enum(["Sim", "Não"]),
+          tribeName: z.string().optional(),
           languages: z.array(z.string().min(1, { message: "Idioma precisa ser preenchido" })),
           fiveYearsOtherCountryTravelsConfirmation: z.enum(["Sim", "Não"]),
           fiveYearsOtherCountryTravels: z.array(z.string().min(1, { message: "Países precisam ser preenchidos" })),
@@ -3389,6 +3550,8 @@ export const formsRouter = router({
         .superRefine(
           (
             {
+              tribeParticipateConfirmation,
+              tribeName,
               fiveYearsOtherCountryTravelsConfirmation,
               fiveYearsOtherCountryTravels,
               socialOrganizationConfirmation,
@@ -3407,6 +3570,14 @@ export const formsRouter = router({
             },
             ctx,
           ) => {
+            if (tribeParticipateConfirmation === "Sim" && (!tribeName || tribeName.trim() === "")) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Campo vazio, preencha para prosseguir",
+                path: ["tribeName"],
+              });
+            }
+
             if (fiveYearsOtherCountryTravelsConfirmation === "Sim" && fiveYearsOtherCountryTravels.length === 0) {
               ctx.addIssue({
                 code: z.ZodIssueCode.custom,
@@ -3495,6 +3666,7 @@ export const formsRouter = router({
         step,
         isEditing,
         tribeParticipateConfirmation,
+        tribeName,
         languages,
         fiveYearsOtherCountryTravelsConfirmation,
         fiveYearsOtherCountryTravels,
@@ -3575,6 +3747,7 @@ export const formsRouter = router({
         },
         data: {
           tribeParticipateConfirmation: tribeParticipateConfirmation === "Sim",
+          tribeName: tribeParticipateConfirmation === "Sim" ? tribeName : "",
           languages,
           fiveYearsOtherCountryTravelsConfirmation: fiveYearsOtherCountryTravelsConfirmation === "Sim",
           fiveYearsOtherCountryTravels,
@@ -3602,6 +3775,7 @@ export const formsRouter = router({
         profileId: z.string().min(1),
         redirectStep: z.number().optional(),
         tribeParticipateConfirmation: z.enum(["Sim", "Não"]).nullable(),
+        tribeName: z.string().nullable().optional(),
         languages: z.array(z.string().min(1, { message: "Idioma precisa ser preenchido" })),
         fiveYearsOtherCountryTravelsConfirmation: z.enum(["Sim", "Não"]),
         fiveYearsOtherCountryTravels: z.array(z.string().min(1, { message: "Países precisam ser preenchidos" })),
@@ -3625,6 +3799,7 @@ export const formsRouter = router({
         profileId,
         redirectStep,
         tribeParticipateConfirmation,
+        tribeName,
         languages,
         fiveYearsOtherCountryTravelsConfirmation,
         fiveYearsOtherCountryTravels,
@@ -3672,6 +3847,7 @@ export const formsRouter = router({
         },
         data: {
           tribeParticipateConfirmation: tribeParticipateConfirmation === "Sim",
+          tribeName: tribeParticipateConfirmation === "Sim" ? tribeName : "",
           languages,
           fiveYearsOtherCountryTravelsConfirmation: fiveYearsOtherCountryTravelsConfirmation === "Sim",
           fiveYearsOtherCountryTravels,

@@ -10,9 +10,18 @@ declare global {
       name?: string;
     };
 
+    /** Outros nomes no formato CEAC (Given + Surnames). */
+    type otherNamesType = {
+      firstName: string;
+      lastName: string;
+    };
+
     type USALastTravelType = {
       arriveDate: Date | null;
+      /** Legado (texto livre); preferir lengthNumber + lengthUnit. */
       estimatedTime: string;
+      lengthNumber?: number | null;
+      lengthUnit?: string | null;
     };
 
     type americanLicenseType = {
@@ -21,7 +30,10 @@ declare global {
     };
 
     type familyLivingInTheUSAType = {
+      /** Legado; preferir firstName + lastName. */
       name: string;
+      firstName?: string;
+      lastName?: string;
       relation: string;
       situation: string;
     };
@@ -36,6 +48,8 @@ declare global {
       companyTel: string;
       office: string;
       supervisorName: string;
+      supervisorFirstName?: string;
+      supervisorLastName?: string;
       admissionDate: Date | null;
       resignationDate: Date | null;
       jobDescription: string;
@@ -64,6 +78,7 @@ export type PersonalDataFormType = {
   fullNameNative: string | null;
   otherNamesConfirmation: boolean | null;
   otherNames: string[];
+  otherNamesParts?: PrismaJson.otherNamesType[];
   sex: string | null;
   maritalStatus: string | null;
   birthDate: Date | null;
@@ -146,8 +161,15 @@ export type AboutTravelFormType = {
   USAState: string | null;
   payer: string | null;
   payerNameOrCompany: string | null;
+  payerFirstName?: string | null;
+  payerLastName?: string | null;
   payerTel: string | null;
   payerAddress: string | null;
+  payerStreet?: string | null;
+  payerCity?: string | null;
+  payerState?: string | null;
+  payerZip?: string | null;
+  payerCountry?: string | null;
   payerRelation: string | null;
   payerEmail: string | null;
 };
@@ -186,6 +208,9 @@ export type PreviousTravelFormType = {
 
 export type USAContactFormType = {
   hasUSAOrganizationOrResident: boolean | null;
+  usaContactKind?: string | null;
+  organizationOrUSAResidentFirstName?: string | null;
+  organizationOrUSAResidentLastName?: string | null;
   organizationOrUSAResidentName: string | null;
   organizationOrUSAResidentRelation: string | null;
   organizationOrUSAResidentAddress: string | null;
@@ -212,6 +237,8 @@ export type FamilyFormType = {
   familyLivingInTheUSAConfirmation: boolean | null;
   familyLivingInTheUSA: PrismaJson.familyLivingInTheUSAType[];
   partnerCompleteName: string | null;
+  partnerFirstName?: string | null;
+  partnerLastName?: string | null;
   partnerBirthdate: Date | null;
   partnerNationality: string | null;
   partnerCity: string | null;
@@ -243,6 +270,7 @@ export type WorkEducationFormType = {
 
 export type AdditionalInformationFormType = {
   tribeParticipateConfirmation: boolean | null;
+  tribeName?: string | null;
   languages: string[];
   fiveYearsOtherCountryTravelsConfirmation: boolean | null;
   fiveYearsOtherCountryTravels: string[];

@@ -30,6 +30,7 @@ import { AdditionalInformationFormType } from "@/types";
 const formSchema = z
   .object({
     tribeParticipateConfirmation: z.enum(["Sim", "Não"]),
+    tribeName: z.string(),
     languages: z.array(z.string().min(1, { message: "Idioma precisa ser preenchido" })),
     fiveYearsOtherCountryTravelsConfirmation: z.enum(["Sim", "Não"]),
     fiveYearsOtherCountryTravels: z.array(z.string().min(1, { message: "Países precisam ser preenchidos" })),
@@ -50,6 +51,8 @@ const formSchema = z
   .superRefine(
     (
       {
+        tribeParticipateConfirmation,
+        tribeName,
         fiveYearsOtherCountryTravelsConfirmation,
         fiveYearsOtherCountryTravels,
         socialOrganizationConfirmation,
@@ -68,6 +71,14 @@ const formSchema = z
       },
       ctx
     ) => {
+      if (tribeParticipateConfirmation === "Sim" && tribeName.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["tribeName"],
+        });
+      }
+
       if (fiveYearsOtherCountryTravelsConfirmation === "Sim" && fiveYearsOtherCountryTravels.length === 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -167,6 +178,7 @@ export function AdditionalInformationForm({ additionalInformationForm, profileId
     resolver: zodResolver(formSchema),
     defaultValues: {
       tribeParticipateConfirmation: additionalInformationForm.tribeParticipateConfirmation ? "Sim" : "Não",
+      tribeName: additionalInformationForm.tribeName ? additionalInformationForm.tribeName : "",
       languages: additionalInformationForm.languages,
       fiveYearsOtherCountryTravelsConfirmation: additionalInformationForm.fiveYearsOtherCountryTravelsConfirmation
         ? "Sim"
@@ -193,6 +205,7 @@ export function AdditionalInformationForm({ additionalInformationForm, profileId
   });
 
   const currentYear = getYear(new Date());
+  const tribeParticipateConfirmation = form.watch("tribeParticipateConfirmation");
   const languages = form.watch("languages");
   const fiveYearsOtherCountryTravelsConfirmation = form.watch("fiveYearsOtherCountryTravelsConfirmation");
   const fiveYearsOtherCountryTravels = form.watch("fiveYearsOtherCountryTravels");
@@ -258,6 +271,10 @@ export function AdditionalInformationForm({ additionalInformationForm, profileId
         tribeParticipateConfirmation:
           values.tribeParticipateConfirmation ??
           (additionalInformationForm.tribeParticipateConfirmation ? "Sim" : "Não"),
+        tribeName:
+          values.tribeName !== ""
+            ? values.tribeName
+            : additionalInformationForm.tribeName || "",
         languages: values.languages.length > 0 ? values.languages : additionalInformationForm.languages,
         fiveYearsOtherCountryTravelsConfirmation:
           values.fiveYearsOtherCountryTravelsConfirmation ??
@@ -426,6 +443,10 @@ export function AdditionalInformationForm({ additionalInformationForm, profileId
       tribeParticipateConfirmation:
         values.tribeParticipateConfirmation ??
         (additionalInformationForm.tribeParticipateConfirmation ? "Sim" : "Não"),
+      tribeName:
+        values.tribeName !== ""
+          ? values.tribeName
+          : additionalInformationForm.tribeName || "",
       languages: values.languages.length > 0 ? values.languages : additionalInformationForm.languages,
       fiveYearsOtherCountryTravelsConfirmation:
         values.fiveYearsOtherCountryTravelsConfirmation ??
@@ -506,37 +527,55 @@ export function AdditionalInformationForm({ additionalInformationForm, profileId
 
         <div className="w-full flex flex-col gap-12 justify-between flex-grow">
           <div className="w-full flex flex-col">
-            <FormField
-              control={form.control}
-              name="tribeParticipateConfirmation"
-              render={({ field }) => (
-                <FormItem className="mb-6 flex flex-col gap-2">
-                  <FormLabel className="text-foreground">Você pertence a um clã ou tribo?</FormLabel>
-                  <FormControl>
-                    <RadioGroup
-                      disabled={isPending || isSavePending}
-                      onValueChange={field.onChange}
-                      defaultValue={field.value}
-                      className="flex space-x-4"
-                    >
-                      <FormItem className="flex items-center space-x-2 space-y-0">
-                        <FormControl>
-                          <RadioGroupItem value="Não" />
-                        </FormControl>
-                        <FormLabel className="font-normal">Não</FormLabel>
-                      </FormItem>
-                      <FormItem className="flex items-center space-x-2 space-y-0">
-                        <FormControl>
-                          <RadioGroupItem value="Sim" />
-                        </FormControl>
-                        <FormLabel className="font-normal">Sim</FormLabel>
-                      </FormItem>
-                    </RadioGroup>
-                  </FormControl>
-                  <FormMessage className="text-sm text-destructive" />
-                </FormItem>
-              )}
-            />
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 mb-6">
+              <FormField
+                control={form.control}
+                name="tribeParticipateConfirmation"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground">Você pertence a um clã ou tribo?</FormLabel>
+                    <FormControl>
+                      <RadioGroup
+                        disabled={isPending || isSavePending}
+                        onValueChange={field.onChange}
+                        defaultValue={field.value}
+                        className="flex space-x-4"
+                      >
+                        <FormItem className="flex items-center space-x-2 space-y-0">
+                          <FormControl>
+                            <RadioGroupItem value="Não" />
+                          </FormControl>
+                          <FormLabel className="font-normal">Não</FormLabel>
+                        </FormItem>
+                        <FormItem className="flex items-center space-x-2 space-y-0">
+                          <FormControl>
+                            <RadioGroupItem value="Sim" />
+                          </FormControl>
+                          <FormLabel className="font-normal">Sim</FormLabel>
+                        </FormItem>
+                      </RadioGroup>
+                    </FormControl>
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="tribeName"
+                render={({ field }) => (
+                  <FormItem
+                    className={cn("flex flex-col gap-2", tribeParticipateConfirmation === "Não" && "hidden")}
+                  >
+                    <FormLabel className="text-foreground">Nome do clã/tribo</FormLabel>
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+            </div>
 
             <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 mb-6">
               <FormField

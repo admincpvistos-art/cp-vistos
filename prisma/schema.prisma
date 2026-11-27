@@ -370,6 +370,8 @@ model Form {
   fullNameNative                   String?
   otherNamesConfirmation           Boolean?
   otherNames                       String[]
+  /// [otherNamesType] — Given + Surnames por alias (CEAC); otherNames fica legado sincronizado
+  otherNamesParts                  Json[]
   sex                              String?
   maritalStatus                    String?
   birthDate                        DateTime?
@@ -443,8 +445,15 @@ model Form {
   USAState                         String?
   payer                            String?
   payerNameOrCompany               String?
+  payerFirstName                   String?
+  payerLastName                    String?
   payerTel                         String?
   payerAddress                     String?
+  payerStreet                      String?
+  payerCity                        String?
+  payerState                       String?
+  payerZip                         String?
+  payerCountry                     String?
   payerRelation                    String?
   payerEmail                       String?
   otherPeopleTravelingConfirmation Boolean?
@@ -483,6 +492,10 @@ model Form {
   immigrationRequestByAnotherPersonConfirmation Boolean?
   immigrationRequestByAnotherPersonDetails      String?
   hasUSAOrganizationOrResident                  Boolean?
+  /// "pessoa" | "organizacao" — espelha CEAC (person vs organization)
+  usaContactKind                                String?
+  organizationOrUSAResidentFirstName            String?
+  organizationOrUSAResidentLastName             String?
   organizationOrUSAResidentName                 String?
   organizationOrUSAResidentRelation             String?
   organizationOrUSAResidentAddress              String?
@@ -509,6 +522,8 @@ model Form {
   familyLivingInTheUSA Json[]
 
   partnerCompleteName     String?
+  partnerFirstName        String?
+  partnerLastName         String?
   partnerBirthdate        DateTime?
   partnerNationality      String?
   partnerCity             String?
@@ -538,6 +553,7 @@ model Form {
   courses Json[]
 
   tribeParticipateConfirmation             Boolean?
+  tribeName                                String?
   languages                                String[]
   fiveYearsOtherCountryTravelsConfirmation Boolean?
   fiveYearsOtherCountryTravels             String[]

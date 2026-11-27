@@ -37,6 +37,7 @@ import { FormSectionHelp } from "@/components/form/field-help";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/lib/trpc-client";
 import { FIELD_HELP, SECTION_HELP } from "@/lib/form-field-help";
+import { joinPersonName, splitPersonName } from "@/lib/person-name";
 import useFormStore from "@/constants/stores/useFormStore";
 import { WorkEducationFormType } from "@/types";
 
@@ -76,7 +77,9 @@ const formSchema = z
             message: "Celular inválido",
           }),
         office: z.string(),
-        supervisorName: z.string(),
+        supervisorName: z.string().optional(),
+        supervisorFirstName: z.string(),
+        supervisorLastName: z.string(),
         admissionDate: z.date({ message: "Data inválida" }).optional(),
         resignationDate: z.date({ message: "Data inválida" }).optional(),
         jobDescription: z.string(),
@@ -282,11 +285,20 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
       previousJobs:
         workEducationForm.previousJobs.length > 0
           ? [
-              ...workEducationForm.previousJobs.map((item) => ({
-                ...item,
-                admissionDate: item.admissionDate ? new Date(item.admissionDate) : undefined,
-                resignationDate: item.resignationDate ? new Date(item.resignationDate) : undefined,
-              })),
+              ...workEducationForm.previousJobs.map((item) => {
+                const supervisorSplit = splitPersonName(item.supervisorName);
+                return {
+                  ...item,
+                  supervisorFirstName: item.supervisorFirstName || supervisorSplit.firstName || "",
+                  supervisorLastName: item.supervisorLastName || supervisorSplit.lastName || "",
+                  supervisorName:
+                    item.supervisorName ||
+                    joinPersonName(item.supervisorFirstName, item.supervisorLastName) ||
+                    "",
+                  admissionDate: item.admissionDate ? new Date(item.admissionDate) : undefined,
+                  resignationDate: item.resignationDate ? new Date(item.resignationDate) : undefined,
+                };
+              }),
             ]
           : [
               {
@@ -299,6 +311,8 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
                 companyTel: "",
                 office: "",
                 supervisorName: "",
+                supervisorFirstName: "",
+                supervisorLastName: "",
                 admissionDate: undefined,
                 resignationDate: undefined,
                 jobDescription: "",
@@ -388,6 +402,7 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
       const values = form.getValues();
       const previousJobsFormatted = previousJobs.map((prevJob) => ({
         ...prevJob,
+        supervisorName: joinPersonName(prevJob.supervisorFirstName, prevJob.supervisorLastName),
         admissionDate: prevJob.admissionDate ?? null,
         resignationDate: prevJob.resignationDate ?? null,
       }));
@@ -508,48 +523,27 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
 
   function onSubmit(values: z.infer<typeof formSchema>) {
     // TODO: Verificar se é preciso formatar dessa forma ou remover essas variáveis
-    const previousJobsFormatted: {
-      companyName: string;
-      companyAddress: string;
-      companyCity: string;
-      companyState: string;
-      companyCountry: string;
-      companyCep: string;
-      companyTel: string;
-      office: string;
-      supervisorName: string;
-      admissionDate: Date;
-      resignationDate: Date;
-      jobDescription: string;
-    }[] = values.previousJobs.filter(
-      (
-        prev
-      ): prev is {
-        companyName: string;
-        companyAddress: string;
-        companyCity: string;
-        companyState: string;
-        companyCountry: string;
-        companyCep: string;
-        companyTel: string;
-        office: string;
-        supervisorName: string;
-        admissionDate: Date;
-        resignationDate: Date;
-        jobDescription: string;
-      } =>
-        (prev.companyCity !== "" ||
-          prev.companyAddress !== "" ||
-          prev.companyName !== "" ||
-          prev.companyCountry !== "" ||
-          prev.companyState !== "" ||
-          prev.jobDescription !== "" ||
-          prev.office !== "" ||
-          prev.admissionDate !== undefined ||
-          prev.resignationDate !== undefined) &&
-        prev.admissionDate instanceof Date &&
-        prev.resignationDate instanceof Date
-    );
+    const previousJobsFormatted = values.previousJobs
+      .filter(
+        (prev) =>
+          (prev.companyCity !== "" ||
+            prev.companyAddress !== "" ||
+            prev.companyName !== "" ||
+            prev.companyCountry !== "" ||
+            prev.companyState !== "" ||
+            prev.jobDescription !== "" ||
+            prev.office !== "" ||
+            prev.admissionDate !== undefined ||
+            prev.resignationDate !== undefined) &&
+          prev.admissionDate instanceof Date &&
+          prev.resignationDate instanceof Date,
+      )
+      .map((prev) => ({
+        ...prev,
+        supervisorName: joinPersonName(prev.supervisorFirstName, prev.supervisorLastName),
+        admissionDate: prev.admissionDate as Date,
+        resignationDate: prev.resignationDate as Date,
+      }));
     const coursesFormatted: {
       institutionName: string;
       address: string;
@@ -599,6 +593,7 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
     const values = form.getValues();
     const previousJobsFormatted = previousJobs.map((prevJob) => ({
       ...prevJob,
+      supervisorName: joinPersonName(prevJob.supervisorFirstName, prevJob.supervisorLastName),
       admissionDate: prevJob.admissionDate ?? null,
       resignationDate: prevJob.resignationDate ?? null,
     }));
@@ -703,6 +698,8 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
         companyTel: "",
         office: "",
         supervisorName: "",
+        supervisorFirstName: "",
+        supervisorLastName: "",
         admissionDate: undefined,
         resignationDate: undefined,
         jobDescription: "",
@@ -1608,7 +1605,7 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
                     />
                   </div>
 
-                  <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-6">
+                  <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-6">
                     <FormField
                       control={form.control}
                       name={`previousJobs.${index}.office`}
@@ -1627,10 +1624,26 @@ export function WorkEducationForm({ workEducationForm, profileId, isEditing }: P
 
                     <FormField
                       control={form.control}
-                      name={`previousJobs.${index}.supervisorName`}
+                      name={`previousJobs.${index}.supervisorFirstName`}
                       render={({ field }) => (
                         <FormItem className="flex flex-col gap-2">
-                          <FormLabel className="text-foreground">Nome completo do supervisor</FormLabel>
+                          <FormLabel className="text-foreground">Nome do supervisor</FormLabel>
+
+                          <FormControl>
+                            <Input className="!mt-auto" disabled={isPending} {...field} />
+                          </FormControl>
+
+                          <FormMessage className="text-sm text-destructive" />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name={`previousJobs.${index}.supervisorLastName`}
+                      render={({ field }) => (
+                        <FormItem className="flex flex-col gap-2">
+                          <FormLabel className="text-foreground">Sobrenome do supervisor</FormLabel>
 
                           <FormControl>
                             <Input className="!mt-auto" disabled={isPending} {...field} />

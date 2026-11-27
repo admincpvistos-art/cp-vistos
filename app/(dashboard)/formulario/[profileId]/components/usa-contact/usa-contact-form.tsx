@@ -13,17 +13,22 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { FormSectionHelp } from "@/components/form/field-help";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/lib/trpc-client";
 import { FIELD_HELP, SECTION_HELP } from "@/lib/form-field-help";
+import { joinPersonName, splitPersonName } from "@/lib/person-name";
 import useFormStore from "@/constants/stores/useFormStore";
 import { USAContactFormType } from "@/types";
 
 const formSchema = z
   .object({
     hasUSAOrganizationOrResident: z.enum(["Sim", "Não"]),
+    usaContactKind: z.enum(["pessoa", "organizacao", ""]),
+    organizationOrUSAResidentFirstName: z.string(),
+    organizationOrUSAResidentLastName: z.string(),
     organizationOrUSAResidentName: z.string(),
     organizationOrUSAResidentRelation: z.string(),
     organizationOrUSAResidentAddress: z.string(),
@@ -42,6 +47,9 @@ const formSchema = z
     (
       {
         hasUSAOrganizationOrResident,
+        usaContactKind,
+        organizationOrUSAResidentFirstName,
+        organizationOrUSAResidentLastName,
         organizationOrUSAResidentName,
         organizationOrUSAResidentRelation,
         organizationOrUSAResidentAddress,
@@ -52,7 +60,33 @@ const formSchema = z
       },
       ctx,
     ) => {
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentName === "") {
+      if (hasUSAOrganizationOrResident !== "Sim") return;
+
+      if (!usaContactKind) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["usaContactKind"],
+        });
+      }
+
+      if (usaContactKind === "pessoa" && organizationOrUSAResidentFirstName.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["organizationOrUSAResidentFirstName"],
+        });
+      }
+
+      if (usaContactKind === "pessoa" && organizationOrUSAResidentLastName.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["organizationOrUSAResidentLastName"],
+        });
+      }
+
+      if (usaContactKind === "organizacao" && organizationOrUSAResidentName === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -60,7 +94,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentRelation === "") {
+      if (organizationOrUSAResidentRelation === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -68,7 +102,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentAddress === "") {
+      if (organizationOrUSAResidentAddress === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -76,7 +110,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentZipCode === "") {
+      if (organizationOrUSAResidentZipCode === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -84,7 +118,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentCity === "") {
+      if (organizationOrUSAResidentCity === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -92,7 +126,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentState === "") {
+      if (organizationOrUSAResidentState === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -100,7 +134,7 @@ const formSchema = z
         });
       }
 
-      if (hasUSAOrganizationOrResident === "Sim" && organizationOrUSAResidentTel === "") {
+      if (organizationOrUSAResidentTel === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -118,11 +152,24 @@ interface Props {
 
 export function USAContactForm({ usaContactForm, profileId, isEditing }: Props) {
   const { redirectStep, setRedirectStep } = useFormStore();
+  const legacyNameSplit = splitPersonName(usaContactForm.organizationOrUSAResidentName);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       hasUSAOrganizationOrResident: usaContactForm.hasUSAOrganizationOrResident ? "Sim" : "Não",
+      usaContactKind:
+        usaContactForm.usaContactKind === "pessoa" || usaContactForm.usaContactKind === "organizacao"
+          ? usaContactForm.usaContactKind
+          : "",
+      organizationOrUSAResidentFirstName:
+        usaContactForm.organizationOrUSAResidentFirstName ||
+        (usaContactForm.usaContactKind === "pessoa" ? legacyNameSplit.firstName : "") ||
+        "",
+      organizationOrUSAResidentLastName:
+        usaContactForm.organizationOrUSAResidentLastName ||
+        (usaContactForm.usaContactKind === "pessoa" ? legacyNameSplit.lastName : "") ||
+        "",
       organizationOrUSAResidentName: usaContactForm.organizationOrUSAResidentName
         ? usaContactForm.organizationOrUSAResidentName
         : "",
@@ -151,8 +198,68 @@ export function USAContactForm({ usaContactForm, profileId, isEditing }: Props) 
   });
 
   const hasUSAOrganizationOrResident = form.watch("hasUSAOrganizationOrResident");
+  const usaContactKind = form.watch("usaContactKind");
   const utils = trpc.useUtils();
   const router = useRouter();
+
+  function buildUsaContactPayload(values: z.infer<typeof formSchema>) {
+    const kind =
+      values.usaContactKind ||
+      (usaContactForm.usaContactKind === "pessoa" || usaContactForm.usaContactKind === "organizacao"
+        ? usaContactForm.usaContactKind
+        : "");
+    const firstName =
+      values.organizationOrUSAResidentFirstName !== ""
+        ? values.organizationOrUSAResidentFirstName
+        : usaContactForm.organizationOrUSAResidentFirstName || "";
+    const lastName =
+      values.organizationOrUSAResidentLastName !== ""
+        ? values.organizationOrUSAResidentLastName
+        : usaContactForm.organizationOrUSAResidentLastName || "";
+    const orgName =
+      kind === "pessoa"
+        ? joinPersonName(firstName, lastName)
+        : values.organizationOrUSAResidentName !== ""
+          ? values.organizationOrUSAResidentName
+          : usaContactForm.organizationOrUSAResidentName || "";
+
+    return {
+      hasUSAOrganizationOrResident:
+        values.hasUSAOrganizationOrResident ?? (usaContactForm.hasUSAOrganizationOrResident ? "Sim" : "Não"),
+      usaContactKind: kind,
+      organizationOrUSAResidentFirstName: kind === "pessoa" ? firstName : "",
+      organizationOrUSAResidentLastName: kind === "pessoa" ? lastName : "",
+      organizationOrUSAResidentName: orgName,
+      organizationOrUSAResidentRelation:
+        values.organizationOrUSAResidentRelation !== ""
+          ? values.organizationOrUSAResidentRelation
+          : usaContactForm.organizationOrUSAResidentRelation || "",
+      organizationOrUSAResidentAddress:
+        values.organizationOrUSAResidentAddress !== ""
+          ? values.organizationOrUSAResidentAddress
+          : usaContactForm.organizationOrUSAResidentAddress || "",
+      organizationOrUSAResidentZipCode:
+        values.organizationOrUSAResidentZipCode !== ""
+          ? values.organizationOrUSAResidentZipCode
+          : usaContactForm.organizationOrUSAResidentZipCode || "",
+      organizationOrUSAResidentCity:
+        values.organizationOrUSAResidentCity !== ""
+          ? values.organizationOrUSAResidentCity
+          : usaContactForm.organizationOrUSAResidentCity || "",
+      organizationOrUSAResidentState:
+        values.organizationOrUSAResidentState !== ""
+          ? values.organizationOrUSAResidentState
+          : usaContactForm.organizationOrUSAResidentState || "",
+      organizationOrUSAResidentTel:
+        values.organizationOrUSAResidentTel !== ""
+          ? values.organizationOrUSAResidentTel
+          : usaContactForm.organizationOrUSAResidentTel || "",
+      organizationOrUSAResidentEmail:
+        values.organizationOrUSAResidentEmail !== ""
+          ? values.organizationOrUSAResidentEmail
+          : usaContactForm.organizationOrUSAResidentEmail || "",
+    };
+  }
 
   const { mutate: submitUsaContact, isPending } = trpc.formsRouter.submitUsaContact.useMutation({
     onSuccess: (data) => {
@@ -200,124 +307,24 @@ export function USAContactForm({ usaContactForm, profileId, isEditing }: Props) 
   useEffect(() => {
     if (redirectStep !== null) {
       const values = form.getValues();
-
       saveUsaContact({
         profileId,
         redirectStep,
-        hasUSAOrganizationOrResident:
-          values.hasUSAOrganizationOrResident ?? (usaContactForm.hasUSAOrganizationOrResident ? "Sim" : "Não"),
-        organizationOrUSAResidentName:
-          values.organizationOrUSAResidentName !== ""
-            ? values.organizationOrUSAResidentName
-            : !usaContactForm.organizationOrUSAResidentName
-              ? ""
-              : usaContactForm.organizationOrUSAResidentName,
-        organizationOrUSAResidentRelation:
-          values.organizationOrUSAResidentRelation !== ""
-            ? values.organizationOrUSAResidentRelation
-            : !usaContactForm.organizationOrUSAResidentRelation
-              ? ""
-              : usaContactForm.organizationOrUSAResidentRelation,
-        organizationOrUSAResidentAddress:
-          values.organizationOrUSAResidentAddress !== ""
-            ? values.organizationOrUSAResidentAddress
-            : !usaContactForm.organizationOrUSAResidentAddress
-              ? ""
-              : usaContactForm.organizationOrUSAResidentAddress,
-        organizationOrUSAResidentZipCode:
-          values.organizationOrUSAResidentZipCode !== ""
-            ? values.organizationOrUSAResidentZipCode
-            : !usaContactForm.organizationOrUSAResidentZipCode
-              ? ""
-              : usaContactForm.organizationOrUSAResidentZipCode,
-        organizationOrUSAResidentCity:
-          values.organizationOrUSAResidentCity !== ""
-            ? values.organizationOrUSAResidentCity
-            : !usaContactForm.organizationOrUSAResidentCity
-              ? ""
-              : usaContactForm.organizationOrUSAResidentCity,
-        organizationOrUSAResidentState:
-          values.organizationOrUSAResidentState !== ""
-            ? values.organizationOrUSAResidentState
-            : !usaContactForm.organizationOrUSAResidentState
-              ? ""
-              : usaContactForm.organizationOrUSAResidentState,
-        organizationOrUSAResidentTel:
-          values.organizationOrUSAResidentTel !== ""
-            ? values.organizationOrUSAResidentTel
-            : !usaContactForm.organizationOrUSAResidentTel
-              ? ""
-              : usaContactForm.organizationOrUSAResidentTel,
-        organizationOrUSAResidentEmail:
-          values.organizationOrUSAResidentEmail !== ""
-            ? values.organizationOrUSAResidentEmail
-            : !usaContactForm.organizationOrUSAResidentEmail
-              ? ""
-              : usaContactForm.organizationOrUSAResidentEmail,
+        ...buildUsaContactPayload(values),
       });
       setRedirectStep(null);
     }
   }, [redirectStep, setRedirectStep, saveUsaContact, profileId]);
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    submitUsaContact({ ...values, profileId, step: 7, isEditing });
+    submitUsaContact({ ...buildUsaContactPayload(values), profileId, step: 7, isEditing });
   }
 
   function onSave() {
     const values = form.getValues();
-
     saveUsaContact({
       profileId,
-      hasUSAOrganizationOrResident:
-        values.hasUSAOrganizationOrResident ?? (usaContactForm.hasUSAOrganizationOrResident ? "Sim" : "Não"),
-      organizationOrUSAResidentName:
-        values.organizationOrUSAResidentName !== ""
-          ? values.organizationOrUSAResidentName
-          : !usaContactForm.organizationOrUSAResidentName
-            ? ""
-            : usaContactForm.organizationOrUSAResidentName,
-      organizationOrUSAResidentRelation:
-        values.organizationOrUSAResidentRelation !== ""
-          ? values.organizationOrUSAResidentRelation
-          : !usaContactForm.organizationOrUSAResidentRelation
-            ? ""
-            : usaContactForm.organizationOrUSAResidentRelation,
-      organizationOrUSAResidentAddress:
-        values.organizationOrUSAResidentAddress !== ""
-          ? values.organizationOrUSAResidentAddress
-          : !usaContactForm.organizationOrUSAResidentAddress
-            ? ""
-            : usaContactForm.organizationOrUSAResidentAddress,
-      organizationOrUSAResidentZipCode:
-        values.organizationOrUSAResidentZipCode !== ""
-          ? values.organizationOrUSAResidentZipCode
-          : !usaContactForm.organizationOrUSAResidentZipCode
-            ? ""
-            : usaContactForm.organizationOrUSAResidentZipCode,
-      organizationOrUSAResidentCity:
-        values.organizationOrUSAResidentCity !== ""
-          ? values.organizationOrUSAResidentCity
-          : !usaContactForm.organizationOrUSAResidentCity
-            ? ""
-            : usaContactForm.organizationOrUSAResidentCity,
-      organizationOrUSAResidentState:
-        values.organizationOrUSAResidentState !== ""
-          ? values.organizationOrUSAResidentState
-          : !usaContactForm.organizationOrUSAResidentState
-            ? ""
-            : usaContactForm.organizationOrUSAResidentState,
-      organizationOrUSAResidentTel:
-        values.organizationOrUSAResidentTel !== ""
-          ? values.organizationOrUSAResidentTel
-          : !usaContactForm.organizationOrUSAResidentTel
-            ? ""
-            : usaContactForm.organizationOrUSAResidentTel,
-      organizationOrUSAResidentEmail:
-        values.organizationOrUSAResidentEmail !== ""
-          ? values.organizationOrUSAResidentEmail
-          : !usaContactForm.organizationOrUSAResidentEmail
-            ? ""
-            : usaContactForm.organizationOrUSAResidentEmail,
+      ...buildUsaContactPayload(values),
     });
   }
 
@@ -379,14 +386,23 @@ export function USAContactForm({ usaContactForm, profileId, isEditing }: Props) 
             >
               <FormField
                 control={form.control}
-                name="organizationOrUSAResidentName"
+                name="usaContactKind"
                 render={({ field }) => (
                   <FormItem className="flex flex-col gap-2">
-                    <FormLabel className="text-foreground text-sm">Nome completo da pessoa ou Organização*</FormLabel>
+                    <FormLabel className="text-foreground text-sm">Tipo de contato*</FormLabel>
 
-                    <FormControl>
-                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
-                    </FormControl>
+                    <Select onValueChange={field.onChange} defaultValue={field.value} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger className="!mt-auto" disabled={isPending || isSavePending}>
+                          <SelectValue placeholder="Selecione" />
+                        </SelectTrigger>
+                      </FormControl>
+
+                      <SelectContent>
+                        <SelectItem value="pessoa">Pessoa</SelectItem>
+                        <SelectItem value="organizacao">Organização</SelectItem>
+                      </SelectContent>
+                    </Select>
 
                     <FormMessage className="text-sm text-destructive" />
                   </FormItem>
@@ -415,6 +431,68 @@ export function USAContactForm({ usaContactForm, profileId, isEditing }: Props) 
                 render={({ field }) => (
                   <FormItem className="flex flex-col gap-2">
                     <FormLabel className="text-foreground text-sm">Endereço do contato nos EUA*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div
+              className={cn(
+                "w-full grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 mb-6",
+                (hasUSAOrganizationOrResident === "Não" || usaContactKind !== "pessoa") && "hidden",
+              )}
+            >
+              <FormField
+                control={form.control}
+                name="organizationOrUSAResidentFirstName"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground text-sm">Nome*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="organizationOrUSAResidentLastName"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground text-sm">Sobrenome*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div
+              className={cn(
+                "w-full grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 mb-6",
+                (hasUSAOrganizationOrResident === "Não" || usaContactKind !== "organizacao") && "hidden",
+              )}
+            >
+              <FormField
+                control={form.control}
+                name="organizationOrUSAResidentName"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground text-sm">Nome da organização*</FormLabel>
 
                     <FormControl>
                       <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />

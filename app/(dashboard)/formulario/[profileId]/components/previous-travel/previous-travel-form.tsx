@@ -13,6 +13,7 @@ import { ArrowRight, Loader2, Plus, Save, X, CalendarIcon } from "lucide-react";
 
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -25,10 +26,45 @@ import { FIELD_HELP } from "@/lib/form-field-help";
 import useFormStore from "@/constants/stores/useFormStore";
 import { PreviousTravelFormType } from "@/types";
 
+function parseTravelLength(item: {
+  estimatedTime?: string;
+  lengthNumber?: number | null;
+  lengthUnit?: string | null;
+}) {
+  if (item.lengthNumber != null && item.lengthUnit) {
+    return {
+      lengthNumber: item.lengthNumber,
+      lengthUnit: item.lengthUnit,
+      estimatedTime: `${item.lengthNumber} ${item.lengthUnit}`,
+    };
+  }
+
+  const raw = item.estimatedTime?.trim() ?? "";
+  if (!raw) {
+    return { lengthNumber: undefined as number | undefined, lengthUnit: "", estimatedTime: "" };
+  }
+
+  const [numPart, ...unitParts] = raw.split(/\s+/);
+  const lengthNumber = Number(numPart);
+  const lengthUnit = unitParts.join(" ");
+  return {
+    lengthNumber: Number.isFinite(lengthNumber) ? lengthNumber : undefined,
+    lengthUnit,
+    estimatedTime: raw,
+  };
+}
+
 const formSchema = z
   .object({
     hasBeenOnUSAConfirmation: z.enum(["Sim", "Não"]),
-    USALastTravel: z.array(z.object({ arriveDate: z.date().optional(), estimatedTime: z.string() })),
+    USALastTravel: z.array(
+      z.object({
+        arriveDate: z.date().optional(),
+        lengthNumber: z.coerce.number().optional(),
+        lengthUnit: z.string(),
+        estimatedTime: z.string().optional(),
+      }),
+    ),
     americanLicenseToDriveConfirmation: z.enum(["Sim", "Não"]),
     americanLicense: z.object({
       licenseNumber: z.string(),
@@ -89,12 +125,24 @@ const formSchema = z
       if (
         hasBeenOnUSAConfirmation === "Sim" &&
         USALastTravel.length === 1 &&
-        USALastTravel.filter((item) => item.estimatedTime === "").length === 1
+        USALastTravel.filter((item) => !item.lengthNumber || item.lengthNumber <= 0).length === 1
       ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
-          path: [`USALastTravel.${USALastTravel.length - 1}.estimatedTime`],
+          path: [`USALastTravel.${USALastTravel.length - 1}.lengthNumber`],
+        });
+      }
+
+      if (
+        hasBeenOnUSAConfirmation === "Sim" &&
+        USALastTravel.length === 1 &&
+        USALastTravel.filter((item) => !item.lengthUnit).length === 1
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: [`USALastTravel.${USALastTravel.length - 1}.lengthUnit`],
         });
       }
 
@@ -190,13 +238,18 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
       USALastTravel:
         previousTravelForm.USALastTravel.length > 0
           ? [
-              ...previousTravelForm.USALastTravel.map((item) => ({
-                ...item,
-                arriveDate: item.arriveDate ? new Date(item.arriveDate) : undefined,
-              })),
-              { arriveDate: undefined, estimatedTime: "" },
+              ...previousTravelForm.USALastTravel.map((item) => {
+                const parsed = parseTravelLength(item);
+                return {
+                  arriveDate: item.arriveDate ? new Date(item.arriveDate) : undefined,
+                  lengthNumber: parsed.lengthNumber,
+                  lengthUnit: parsed.lengthUnit,
+                  estimatedTime: parsed.estimatedTime,
+                };
+              }),
+              { arriveDate: undefined, lengthNumber: undefined, lengthUnit: "", estimatedTime: "" },
             ]
-          : [{ arriveDate: undefined, estimatedTime: "" }],
+          : [{ arriveDate: undefined, lengthNumber: undefined, lengthUnit: "", estimatedTime: "" }],
       americanLicenseToDriveConfirmation: previousTravelForm.americanLicenseToDriveConfirmation ? "Sim" : "Não",
       americanLicense: previousTravelForm.americanLicense
         ? previousTravelForm.americanLicense
@@ -292,14 +345,24 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
       USALastTravel[currentUSALastTravelIndex].arriveDate
     );
     form.setValue(
+      `USALastTravel.${currentUSALastTravelIndex}.lengthNumber`,
+      USALastTravel[currentUSALastTravelIndex].lengthNumber,
+    );
+    form.setValue(
+      `USALastTravel.${currentUSALastTravelIndex}.lengthUnit`,
+      USALastTravel[currentUSALastTravelIndex].lengthUnit,
+    );
+    form.setValue(
       `USALastTravel.${currentUSALastTravelIndex}.estimatedTime`,
-      USALastTravel[currentUSALastTravelIndex].estimatedTime
+      USALastTravel[currentUSALastTravelIndex].estimatedTime ?? "",
     );
   }, [currentUSALastTravelIndex]);
 
   useEffect(() => {
     if (resetUSALastTravelFields) {
       form.setValue(`USALastTravel.${currentUSALastTravelIndex}.arriveDate`, undefined);
+      form.setValue(`USALastTravel.${currentUSALastTravelIndex}.lengthNumber`, undefined);
+      form.setValue(`USALastTravel.${currentUSALastTravelIndex}.lengthUnit`, "");
       form.setValue(`USALastTravel.${currentUSALastTravelIndex}.estimatedTime`, "");
 
       setResetUSALastTravelFields(false);
@@ -309,10 +372,18 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
   useEffect(() => {
     if (redirectStep !== null) {
       const values = form.getValues();
-      const USALastTravelFormatted = USALastTravel.map((travel) => ({
-        ...travel,
-        arriveDate: travel.arriveDate ?? null,
-      }));
+      const USALastTravelFormatted = USALastTravel.map((travel) => {
+        const lengthNumber = travel.lengthNumber;
+        const lengthUnit = travel.lengthUnit || "";
+        const estimatedTime =
+          lengthNumber && lengthUnit ? `${lengthNumber} ${lengthUnit}` : travel.estimatedTime || "";
+        return {
+          arriveDate: travel.arriveDate ?? null,
+          lengthNumber: lengthNumber ?? null,
+          lengthUnit: lengthUnit || null,
+          estimatedTime,
+        };
+      });
 
       savePreviousTravel({
         profileId,
@@ -400,10 +471,33 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
     }
   }, [redirectStep, setRedirectStep, savePreviousTravel, profileId]);
 
+  function syncUSALastTravelRows(
+    rows: z.infer<typeof formSchema>["USALastTravel"],
+  ) {
+    return rows
+      .map((travel) => {
+        const lengthNumber = travel.lengthNumber;
+        const lengthUnit = travel.lengthUnit || "";
+        const estimatedTime =
+          lengthNumber && lengthUnit ? `${lengthNumber} ${lengthUnit}` : travel.estimatedTime || "";
+        return {
+          arriveDate: travel.arriveDate ?? null,
+          lengthNumber: lengthNumber ?? null,
+          lengthUnit: lengthUnit || null,
+          estimatedTime,
+        };
+      })
+      .filter(
+        (travel) =>
+          travel.arriveDate instanceof Date ||
+          (travel.estimatedTime !== "" && travel.estimatedTime != null),
+      );
+  }
+
   function onSubmit(values: z.infer<typeof formSchema>) {
-    const USALastTravelFormatted: { arriveDate: Date; estimatedTime: string }[] = USALastTravel.filter(
-      (travel): travel is { arriveDate: Date; estimatedTime: string } =>
-        (travel.arriveDate !== undefined || travel.estimatedTime !== "") && travel.arriveDate instanceof Date
+    const USALastTravelFormatted = syncUSALastTravelRows(USALastTravel).filter(
+      (travel): travel is { arriveDate: Date; estimatedTime: string; lengthNumber: number | null; lengthUnit: string | null } =>
+        travel.arriveDate instanceof Date,
     );
 
     submitPreviousTravel({
@@ -417,10 +511,7 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
 
   function onSave() {
     const values = form.getValues();
-    const USALastTravelFormatted = USALastTravel.map((travel) => ({
-      ...travel,
-      arriveDate: travel.arriveDate ?? null,
-    }));
+    const USALastTravelFormatted = syncUSALastTravelRows(USALastTravel);
 
     savePreviousTravel({
       profileId,
@@ -510,16 +601,27 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
       .trigger(
         [
           `USALastTravel.${currentUSALastTravelIndex}.arriveDate`,
-          `USALastTravel.${currentUSALastTravelIndex}.estimatedTime`,
+          `USALastTravel.${currentUSALastTravelIndex}.lengthNumber`,
+          `USALastTravel.${currentUSALastTravelIndex}.lengthUnit`,
         ],
         { shouldFocus: true }
       )
       .then(() => {
         if (Object.keys(form.formState.errors).length === 0) {
+          const current = USALastTravel[currentUSALastTravelIndex];
+          if (current.lengthNumber && current.lengthUnit) {
+            form.setValue(
+              `USALastTravel.${currentUSALastTravelIndex}.estimatedTime`,
+              `${current.lengthNumber} ${current.lengthUnit}`,
+            );
+          }
+
           form.setValue("USALastTravel", [
             ...USALastTravel,
             {
               arriveDate: undefined,
+              lengthNumber: undefined,
+              lengthUnit: "",
               estimatedTime: "",
             },
           ]);
@@ -664,7 +766,7 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
                     <div className="w-full flex flex-col gap-4 lg:flex-row lg:gap-2">
                       <FormField
                         control={form.control}
-                        name={`USALastTravel.${currentUSALastTravelIndex}.estimatedTime`}
+                        name={`USALastTravel.${currentUSALastTravelIndex}.lengthNumber`}
                         render={({ field }) => (
                           <FormItem className="w-full flex flex-col gap-2">
                             <FormLabel className="text-foreground" help={FIELD_HELP.previousUsVisits}>
@@ -672,9 +774,45 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
                             </FormLabel>
 
                             <FormControl>
-                              <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                              <Input
+                                type="number"
+                                className="!mt-auto"
+                                disabled={isPending || isSavePending}
+                                onKeyDown={(evt) => ["e", "E", "+", "-"].includes(evt.key) && evt.preventDefault()}
+                                {...field}
+                                value={field.value ?? ""}
+                              />
                             </FormControl>
 
+                            <FormMessage className="text-sm text-destructive" />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name={`USALastTravel.${currentUSALastTravelIndex}.lengthUnit`}
+                        render={({ field }) => (
+                          <FormItem className="w-full flex flex-col gap-2">
+                            <FormLabel className="text-foreground opacity-0 pointer-events-none select-none">
+                              Unidade
+                            </FormLabel>
+                            <Select onValueChange={field.onChange} defaultValue={field.value} value={field.value}>
+                              <FormControl>
+                                <SelectTrigger
+                                  className={cn("!mt-auto", field.value === "" && "[&>span]:text-muted-foreground")}
+                                  disabled={isPending || isSavePending}
+                                >
+                                  <SelectValue placeholder="Dia/semana/mês/ano" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="Dia(s)">Dia(s)</SelectItem>
+                                <SelectItem value="Semana(s)">Semana(s)</SelectItem>
+                                <SelectItem value="Mês(es)">Mês(es)</SelectItem>
+                                <SelectItem value="Ano(s)">Ano(s)</SelectItem>
+                              </SelectContent>
+                            </Select>
                             <FormMessage className="text-sm text-destructive" />
                           </FormItem>
                         )}
@@ -713,15 +851,20 @@ export function PreviousTravelForm({ previousTravelForm, profileId, isEditing }:
                             {item.arriveDate ? `Data: ${format(item.arriveDate!, "dd/MM/yyyy")}` : "(Não preenchido)"}
                           </span>
 
-                          {item.estimatedTime && (
+                          {(item.estimatedTime ||
+                            (item.lengthNumber && item.lengthUnit)) && (
                             <>
                               <div className="w-full h-px bg-primary" />
 
                               <span className="text-sm font-medium text-white line-clamp-1">
                                 Estimado:{" "}
-                                {item.estimatedTime.length > 7
-                                  ? `${item.estimatedTime.slice(0, 7)}...`
-                                  : item.estimatedTime}
+                                {(() => {
+                                  const label =
+                                    item.lengthNumber && item.lengthUnit
+                                      ? `${item.lengthNumber} ${item.lengthUnit}`
+                                      : item.estimatedTime || "";
+                                  return label.length > 12 ? `${label.slice(0, 12)}...` : label;
+                                })()}
                               </span>
                             </>
                           )}

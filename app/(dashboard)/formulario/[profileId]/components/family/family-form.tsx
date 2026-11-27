@@ -41,12 +41,15 @@ const formSchema = z
     familyLivingInTheUSAConfirmation: z.enum(["Sim", "Não"]),
     familyLivingInTheUSA: z.array(
       z.object({
-        name: z.string(),
+        firstName: z.string(),
+        lastName: z.string(),
+        name: z.string().optional(),
         relation: z.string(),
         situation: z.string(),
       })
     ),
-    partnerCompleteName: z.string(),
+    partnerFirstName: z.string(),
+    partnerLastName: z.string(),
     partnerBirthdate: z.date({ message: "Campo obrigatório" }).optional(),
     partnerNationality: z.string(),
     partnerCity: z.string(),
@@ -86,12 +89,24 @@ const formSchema = z
       if (
         familyLivingInTheUSAConfirmation === "Sim" &&
         familyLivingInTheUSA.length === 1 &&
-        familyLivingInTheUSA.filter((item) => item.name === "").length === 1
+        familyLivingInTheUSA.filter((item) => !item.firstName?.trim()).length === 1
       ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
-          path: [`familyLivingInTheUSA.${familyLivingInTheUSA.length - 1}.name`],
+          path: [`familyLivingInTheUSA.${familyLivingInTheUSA.length - 1}.firstName`],
+        });
+      }
+
+      if (
+        familyLivingInTheUSAConfirmation === "Sim" &&
+        familyLivingInTheUSA.length === 1 &&
+        familyLivingInTheUSA.filter((item) => !item.lastName?.trim()).length === 1
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: [`familyLivingInTheUSA.${familyLivingInTheUSA.length - 1}.lastName`],
         });
       }
 
@@ -129,10 +144,34 @@ interface Props {
 }
 
 export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props) {
+  type FamilyRelativeItem = {
+    firstName: string;
+    lastName: string;
+    name: string;
+    relation: string;
+    situation: string;
+  };
+
+  const normalizeRelative = (item: {
+    firstName?: string;
+    lastName?: string;
+    name?: string;
+    relation: string;
+    situation: string;
+  }): FamilyRelativeItem => {
+    const firstName = item.firstName?.trim() || splitPersonName(item.name).firstName;
+    const lastName = item.lastName?.trim() || splitPersonName(item.name).lastName;
+    return {
+      firstName,
+      lastName,
+      name: joinPersonName(firstName, lastName) || item.name || "",
+      relation: item.relation ?? "",
+      situation: item.situation ?? "",
+    };
+  };
+
   const [currentFamilyIndex, setCurrentFamilyIndex] = useState<number>(familyForm.familyLivingInTheUSA.length || 0);
-  const [familyLivingInTheUSAItems, setFamilyLivingInTheUSAItems] = useState<
-    { name: string; relation: string; situation: string }[]
-  >([]);
+  const [familyLivingInTheUSAItems, setFamilyLivingInTheUSAItems] = useState<FamilyRelativeItem[]>([]);
   const [resetFamilyFields, setResetFamilyFields] = useState<boolean>(false);
 
   const currentYear = getYear(new Date());
@@ -140,6 +179,7 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
 
   const fatherNameSplit = splitPersonName(familyForm.fatherCompleteName);
   const motherNameSplit = splitPersonName(familyForm.motherCompleteName);
+  const partnerNameSplit = splitPersonName(familyForm.partnerCompleteName);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -157,9 +197,13 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
       familyLivingInTheUSAConfirmation: familyForm.familyLivingInTheUSAConfirmation ? "Sim" : "Não",
       familyLivingInTheUSA:
         familyForm.familyLivingInTheUSA.length > 0
-          ? [...familyForm.familyLivingInTheUSA, { name: "", relation: "", situation: "" }]
-          : [{ name: "", relation: "", situation: "" }],
-      partnerCompleteName: familyForm.partnerCompleteName ? familyForm.partnerCompleteName : "",
+          ? [
+              ...familyForm.familyLivingInTheUSA.map(normalizeRelative),
+              { firstName: "", lastName: "", name: "", relation: "", situation: "" },
+            ]
+          : [{ firstName: "", lastName: "", name: "", relation: "", situation: "" }],
+      partnerFirstName: familyForm.partnerFirstName || partnerNameSplit.firstName || "",
+      partnerLastName: familyForm.partnerLastName || partnerNameSplit.lastName || "",
       partnerBirthdate: familyForm.partnerBirthdate ? familyForm.partnerBirthdate : undefined,
       partnerNationality: familyForm.partnerNationality ? familyForm.partnerNationality : "",
       partnerCity: familyForm.partnerCity ? familyForm.partnerCity : "",
@@ -174,7 +218,8 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
   const motherLiveInTheUSAConfirmation = form.watch("motherLiveInTheUSAConfirmation");
   const familyLivingInTheUSAConfirmation = form.watch("familyLivingInTheUSAConfirmation");
   const familyLivingInTheUSA = form.watch("familyLivingInTheUSA");
-  const partnerCompleteName = form.watch("partnerCompleteName");
+  const partnerFirstName = form.watch("partnerFirstName");
+  const partnerLastName = form.watch("partnerLastName");
   const partnerBirthdate = form.watch("partnerBirthdate");
   const partnerNationality = form.watch("partnerNationality");
   const partnerCity = form.watch("partnerCity");
@@ -237,9 +282,12 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
     if (familyForm.familyLivingInTheUSA.length > 0) {
       setCurrentFamilyIndex(familyForm.familyLivingInTheUSA.length);
 
-      const familyFiltered = familyForm.familyLivingInTheUSA.filter(
-        (item) => (item.name !== "" && item.relation !== "") || item.situation !== ""
-      );
+      const familyFiltered = familyForm.familyLivingInTheUSA
+        .map(normalizeRelative)
+        .filter(
+          (item) =>
+            (item.firstName !== "" && item.lastName !== "" && item.relation !== "") || item.situation !== "",
+        );
 
       setFamilyLivingInTheUSAItems(familyFiltered);
     }
@@ -247,6 +295,8 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
 
   useEffect(() => {
     if (resetFamilyFields) {
+      form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.firstName`, "");
+      form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.lastName`, "");
       form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.name`, "");
       form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.relation`, "");
       form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.situation`, "");
@@ -305,13 +355,25 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
         familyLivingInTheUSAConfirmation:
           values.familyLivingInTheUSAConfirmation ?? (familyForm.familyLivingInTheUSAConfirmation ? "Sim" : "Não"),
         familyLivingInTheUSA:
-          familyLivingInTheUSAItems.length > 0 ? familyLivingInTheUSAItems : familyForm.familyLivingInTheUSA,
-        partnerCompleteName:
-          values.partnerCompleteName !== ""
-            ? values.partnerCompleteName
-            : !familyForm.partnerCompleteName
-            ? ""
-            : familyForm.partnerCompleteName,
+          familyLivingInTheUSAItems.length > 0
+            ? familyLivingInTheUSAItems
+            : familyForm.familyLivingInTheUSA.map(normalizeRelative),
+        partnerFirstName:
+          values.partnerFirstName !== ""
+            ? values.partnerFirstName
+            : familyForm.partnerFirstName || partnerNameSplit.firstName || "",
+        partnerLastName:
+          values.partnerLastName !== ""
+            ? values.partnerLastName
+            : familyForm.partnerLastName || partnerNameSplit.lastName || "",
+        partnerCompleteName: joinPersonName(
+          values.partnerFirstName !== ""
+            ? values.partnerFirstName
+            : familyForm.partnerFirstName || partnerNameSplit.firstName || "",
+          values.partnerLastName !== ""
+            ? values.partnerLastName
+            : familyForm.partnerLastName || partnerNameSplit.lastName || "",
+        ),
         partnerBirthdate: values.partnerBirthdate ?? familyForm.partnerBirthdate,
         partnerNationality:
           values.partnerNationality !== ""
@@ -347,10 +409,18 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
       maritalStatus === "União Estável" ||
       maritalStatus === "Parceiro(a) Doméstico(a)"
     ) {
-      if (partnerCompleteName.length === 0) {
-        form.setError("partnerCompleteName", {
+      if (!partnerFirstName.trim()) {
+        form.setError("partnerFirstName", {
           type: "custom",
           message: "Nome é obrigatório",
+        });
+        errorCount++;
+      }
+
+      if (!partnerLastName.trim()) {
+        form.setError("partnerLastName", {
+          type: "custom",
+          message: "Sobrenome é obrigatório",
         });
         errorCount++;
       }
@@ -420,9 +490,16 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
 
     form.clearErrors();
 
+    const partnerPayload = {
+      partnerFirstName: values.partnerFirstName,
+      partnerLastName: values.partnerLastName,
+      partnerCompleteName: joinPersonName(values.partnerFirstName, values.partnerLastName),
+    };
+
     if (isMinor) {
       submitFamily({
         ...values,
+        ...partnerPayload,
         fatherCompleteName: joinPersonName(values.fatherFirstName, values.fatherLastName),
         motherCompleteName: joinPersonName(values.motherFirstName, values.motherLastName),
         familyLivingInTheUSA: familyLivingInTheUSAItems,
@@ -433,6 +510,7 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
     } else {
       submitFamily({
         ...values,
+        ...partnerPayload,
         fatherCompleteName: joinPersonName(values.fatherFirstName, values.fatherLastName),
         motherCompleteName: joinPersonName(values.motherFirstName, values.motherLastName),
         familyLivingInTheUSA: familyLivingInTheUSAItems,
@@ -491,13 +569,25 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
       familyLivingInTheUSAConfirmation:
         values.familyLivingInTheUSAConfirmation ?? (familyForm.familyLivingInTheUSAConfirmation ? "Sim" : "Não"),
       familyLivingInTheUSA:
-        familyLivingInTheUSAItems.length > 0 ? familyLivingInTheUSAItems : familyForm.familyLivingInTheUSA,
-      partnerCompleteName:
-        values.partnerCompleteName !== ""
-          ? values.partnerCompleteName
-          : !familyForm.partnerCompleteName
-          ? ""
-          : familyForm.partnerCompleteName,
+        familyLivingInTheUSAItems.length > 0
+          ? familyLivingInTheUSAItems
+          : familyForm.familyLivingInTheUSA.map(normalizeRelative),
+      partnerFirstName:
+        values.partnerFirstName !== ""
+          ? values.partnerFirstName
+          : familyForm.partnerFirstName || partnerNameSplit.firstName || "",
+      partnerLastName:
+        values.partnerLastName !== ""
+          ? values.partnerLastName
+          : familyForm.partnerLastName || partnerNameSplit.lastName || "",
+      partnerCompleteName: joinPersonName(
+        values.partnerFirstName !== ""
+          ? values.partnerFirstName
+          : familyForm.partnerFirstName || partnerNameSplit.firstName || "",
+        values.partnerLastName !== ""
+          ? values.partnerLastName
+          : familyForm.partnerLastName || partnerNameSplit.lastName || "",
+      ),
       partnerBirthdate: values.partnerBirthdate ?? familyForm.partnerBirthdate,
       partnerNationality:
         values.partnerNationality !== ""
@@ -524,7 +614,8 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
     form
       .trigger(
         [
-          `familyLivingInTheUSA.${currentFamilyIndex}.name`,
+          `familyLivingInTheUSA.${currentFamilyIndex}.firstName`,
+          `familyLivingInTheUSA.${currentFamilyIndex}.lastName`,
           `familyLivingInTheUSA.${currentFamilyIndex}.relation`,
           `familyLivingInTheUSA.${currentFamilyIndex}.situation`,
         ],
@@ -532,18 +623,30 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
       )
       .then(() => {
         if (Object.keys(form.formState.errors).length === 0) {
+          const current = familyLivingInTheUSA[currentFamilyIndex];
+          const normalizedCurrent = normalizeRelative({
+            ...current,
+            name: joinPersonName(current.firstName, current.lastName),
+          });
+
+          form.setValue(`familyLivingInTheUSA.${currentFamilyIndex}.name`, normalizedCurrent.name);
           form.setValue("familyLivingInTheUSA", [
-            ...familyLivingInTheUSA,
+            ...familyLivingInTheUSA.map((item, index) =>
+              index === currentFamilyIndex ? normalizedCurrent : normalizeRelative(item),
+            ),
             {
+              firstName: "",
+              lastName: "",
               name: "",
               relation: "",
               situation: "",
             },
           ]);
 
-          const familyFiltered = familyLivingInTheUSA.filter(
-            (item) => item.name !== "" || item.relation !== "" || item.situation !== ""
-          );
+          const familyFiltered = [
+            ...familyLivingInTheUSAItems.filter((_, i) => i !== currentFamilyIndex),
+            normalizedCurrent,
+          ].filter((item) => item.firstName !== "" || item.lastName !== "" || item.relation !== "" || item.situation !== "");
 
           setCurrentFamilyIndex((prev) => prev + 1);
           setFamilyLivingInTheUSAItems(familyFiltered);
@@ -557,7 +660,9 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
 
     form.setValue("familyLivingInTheUSA", newArr);
 
-    const familyFiltered = newArr.filter((item) => item.name !== "" && item.relation !== "" && item.situation !== "");
+    const familyFiltered = newArr
+      .map(normalizeRelative)
+      .filter((item) => item.firstName !== "" && item.lastName !== "" && item.relation !== "" && item.situation !== "");
 
     setCurrentFamilyIndex((prev) => prev - 1);
     setFamilyLivingInTheUSAItems(familyFiltered);
@@ -983,13 +1088,29 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
                 <span className="text-foreground text-base font-medium">Em caso afirmativo, informe:</span>
 
                 <div className="w-full flex flex-col gap-4">
-                  <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <FormField
                       control={form.control}
-                      name={`familyLivingInTheUSA.${currentFamilyIndex}.name`}
+                      name={`familyLivingInTheUSA.${currentFamilyIndex}.firstName`}
                       render={({ field }) => (
                         <FormItem className="flex flex-col gap-2">
                           <FormLabel className="text-foreground">Nome</FormLabel>
+
+                          <FormControl>
+                            <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                          </FormControl>
+
+                          <FormMessage className="text-sm text-destructive" />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name={`familyLivingInTheUSA.${currentFamilyIndex}.lastName`}
+                      render={({ field }) => (
+                        <FormItem className="flex flex-col gap-2">
+                          <FormLabel className="text-foreground">Sobrenome</FormLabel>
 
                           <FormControl>
                             <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
@@ -1087,7 +1208,9 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
                         className="w-full py-2 px-4 bg-primary/50 rounded-xl flex items-center gap-2 group sm:w-fit"
                       >
                         <div className="w-full flex flex-col items-center gap-2">
-                          <span className="text-sm font-medium text-white">Nome: {item.name}</span>
+                          <span className="text-sm font-medium text-white">
+                            Nome: {item.name || joinPersonName(item.firstName, item.lastName)}
+                          </span>
 
                           <div className="w-full h-px bg-primary" />
 
@@ -1129,17 +1252,35 @@ export function FamilyForm({ familyForm, profileId, isEditing, isMinor }: Props)
             </span>
 
             <div
-              className={cn("w-full grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-6 mb-6", {
+              className={cn("w-full grid grid-cols-1 sm:grid-cols-4 gap-x-4 gap-y-6 mb-6", {
                 hidden: maritalStatus === "Solteiro(a)",
               })}
             >
               <FormField
                 control={form.control}
-                name="partnerCompleteName"
+                name="partnerFirstName"
                 render={({ field }) => (
                   <FormItem className="flex flex-col gap-2">
                     <FormLabel className="text-foreground" help={FIELD_HELP.spouseRequired}>
-                      Nome completo
+                      Nome
+                    </FormLabel>
+
+                    <FormControl>
+                      <Input disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="partnerLastName"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground" help={FIELD_HELP.spouseRequired}>
+                      Sobrenome
                     </FormLabel>
 
                     <FormControl>

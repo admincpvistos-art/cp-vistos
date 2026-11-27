@@ -26,6 +26,7 @@ import { FIELD_HELP, SECTION_HELP } from "@/lib/form-field-help";
 import useFormStore from "@/constants/stores/useFormStore";
 import { AboutTravelFormType } from "@/types";
 import { USALocations } from "@/constants";
+import { joinPersonName, splitPersonName } from "@/lib/person-name";
 
 const formSchema = z
   .object({
@@ -46,6 +47,8 @@ const formSchema = z
     USAState: z.string(),
     payer: z.string(),
     payerNameOrCompany: z.string(),
+    payerFirstName: z.string(),
+    payerLastName: z.string(),
     payerTel: z
       .string()
       .trim()
@@ -53,6 +56,11 @@ const formSchema = z
         message: "Celular inválido",
       }),
     payerAddress: z.string(),
+    payerStreet: z.string(),
+    payerCity: z.string(),
+    payerState: z.string(),
+    payerZip: z.string(),
+    payerCountry: z.string(),
     payerRelation: z.string(),
     payerEmail: z.string().trim(),
   })
@@ -65,8 +73,14 @@ const formSchema = z
         USAState,
         payer,
         payerNameOrCompany,
+        payerFirstName,
+        payerLastName,
         payerTel,
-        payerAddress,
+        payerStreet,
+        payerCity,
+        payerState,
+        payerZip,
+        payerCountry,
         payerRelation,
         payerEmail,
       },
@@ -96,7 +110,23 @@ const formSchema = z
         });
       }
 
-      if ((payer === "Outra pessoa" || payer === "Outra Empresa") && payerNameOrCompany.length === 0) {
+      if (payer === "Outra pessoa" && payerFirstName.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["payerFirstName"],
+        });
+      }
+
+      if (payer === "Outra pessoa" && payerLastName.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Campo vazio, preencha para prosseguir",
+          path: ["payerLastName"],
+        });
+      }
+
+      if (payer === "Outra Empresa" && payerNameOrCompany.length === 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
@@ -112,12 +142,42 @@ const formSchema = z
         });
       }
 
-      if ((payer === "Outra pessoa" || payer === "Outra Empresa") && payerAddress.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Campo vazio, preencha para prosseguir",
-          path: ["payerAddress"],
-        });
+      if (payer !== "Eu mesmo" && payer !== "Empregador" && payer !== "") {
+        if (payerStreet.trim() === "") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Campo vazio, preencha para prosseguir",
+            path: ["payerStreet"],
+          });
+        }
+        if (payerCity.trim() === "") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Campo vazio, preencha para prosseguir",
+            path: ["payerCity"],
+          });
+        }
+        if (payerState.trim() === "") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Campo vazio, preencha para prosseguir",
+            path: ["payerState"],
+          });
+        }
+        if (payerZip.trim() === "") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Campo vazio, preencha para prosseguir",
+            path: ["payerZip"],
+          });
+        }
+        if (payerCountry.trim() === "") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Campo vazio, preencha para prosseguir",
+            path: ["payerCountry"],
+          });
+        }
       }
 
       if (payer === "Outra pessoa" && payerRelation.length === 0) {
@@ -146,6 +206,19 @@ const formSchema = z
     }
   );
 
+function joinPayerAddress(parts: {
+  payerStreet?: string;
+  payerCity?: string;
+  payerState?: string;
+  payerZip?: string;
+  payerCountry?: string;
+}) {
+  return [parts.payerStreet, parts.payerCity, parts.payerState, parts.payerZip, parts.payerCountry]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 interface Props {
   aboutTravelForm: AboutTravelFormType;
   profileId: string;
@@ -156,6 +229,7 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
   const [USAPreviewArriveDateCalendar, setUSAPreviewArriveDateCalendar] = useState<Date | undefined>(undefined);
   const [USAPreviewReturnDateCalendar, setUSAPreviewReturnDateCalendar] = useState<Date | undefined>(undefined);
   const { redirectStep, setRedirectStep } = useFormStore();
+  const payerNameSplit = splitPersonName(aboutTravelForm.payerNameOrCompany);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -174,7 +248,9 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
       estimatedTimeNumber: aboutTravelForm.estimatedTimeOnUSA
         ? Number(aboutTravelForm.estimatedTimeOnUSA.split(" ")[0])
         : 0,
-      estimatedTimeType: aboutTravelForm.estimatedTimeOnUSA ? aboutTravelForm.estimatedTimeOnUSA.split(" ")[1] : "",
+      estimatedTimeType: aboutTravelForm.estimatedTimeOnUSA
+        ? aboutTravelForm.estimatedTimeOnUSA.split(" ").slice(1).join(" ")
+        : "",
       visitLocations: aboutTravelForm.visitLocations ? aboutTravelForm.visitLocations : "",
       hasAddressInUSA: aboutTravelForm.hasAddressInUSA ? "Sim" : "Não",
       USACompleteAddress: aboutTravelForm.USACompleteAddress ? aboutTravelForm.USACompleteAddress : "",
@@ -183,8 +259,15 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
       USAState: aboutTravelForm.USAState ? aboutTravelForm.USAState : "",
       payer: aboutTravelForm.payer ? aboutTravelForm.payer : "",
       payerNameOrCompany: aboutTravelForm.payerNameOrCompany ? aboutTravelForm.payerNameOrCompany : "",
+      payerFirstName: aboutTravelForm.payerFirstName || payerNameSplit.firstName || "",
+      payerLastName: aboutTravelForm.payerLastName || payerNameSplit.lastName || "",
       payerTel: aboutTravelForm.payerTel ? aboutTravelForm.payerTel : "",
       payerAddress: aboutTravelForm.payerAddress ? aboutTravelForm.payerAddress : "",
+      payerStreet: aboutTravelForm.payerStreet || "",
+      payerCity: aboutTravelForm.payerCity || "",
+      payerState: aboutTravelForm.payerState || "",
+      payerZip: aboutTravelForm.payerZip || "",
+      payerCountry: aboutTravelForm.payerCountry || "",
       payerRelation: aboutTravelForm.payerRelation ? aboutTravelForm.payerRelation : "",
       payerEmail: aboutTravelForm.payerEmail ? aboutTravelForm.payerEmail : "",
     },
@@ -196,6 +279,50 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
   const payer = form.watch("payer");
   const utils = trpc.useUtils();
   const router = useRouter();
+
+  function buildAboutTravelPayerFields(values: z.infer<typeof formSchema>) {
+    const payerValue = values.payer !== "" ? values.payer : aboutTravelForm.payer || "";
+    const payerFirstName =
+      values.payerFirstName !== ""
+        ? values.payerFirstName
+        : aboutTravelForm.payerFirstName || payerNameSplit.firstName || "";
+    const payerLastName =
+      values.payerLastName !== ""
+        ? values.payerLastName
+        : aboutTravelForm.payerLastName || payerNameSplit.lastName || "";
+    const payerNameOrCompany =
+      payerValue === "Outra pessoa"
+        ? joinPersonName(payerFirstName, payerLastName)
+        : values.payerNameOrCompany !== ""
+          ? values.payerNameOrCompany
+          : aboutTravelForm.payerNameOrCompany || "";
+    const payerStreet =
+      values.payerStreet !== "" ? values.payerStreet : aboutTravelForm.payerStreet || "";
+    const payerCity = values.payerCity !== "" ? values.payerCity : aboutTravelForm.payerCity || "";
+    const payerState = values.payerState !== "" ? values.payerState : aboutTravelForm.payerState || "";
+    const payerZip = values.payerZip !== "" ? values.payerZip : aboutTravelForm.payerZip || "";
+    const payerCountry =
+      values.payerCountry !== "" ? values.payerCountry : aboutTravelForm.payerCountry || "";
+    const payerAddress =
+      joinPayerAddress({ payerStreet, payerCity, payerState, payerZip, payerCountry }) ||
+      (values.payerAddress !== "" ? values.payerAddress : aboutTravelForm.payerAddress || "");
+
+    return {
+      payer: payerValue,
+      payerFirstName: payerValue === "Outra pessoa" ? payerFirstName : "",
+      payerLastName: payerValue === "Outra pessoa" ? payerLastName : "",
+      payerNameOrCompany,
+      payerStreet,
+      payerCity,
+      payerState,
+      payerZip,
+      payerCountry,
+      payerAddress,
+      payerTel: values.payerTel !== "" ? values.payerTel : aboutTravelForm.payerTel || "",
+      payerRelation: values.payerRelation !== "" ? values.payerRelation : aboutTravelForm.payerRelation || "",
+      payerEmail: values.payerEmail !== "" ? values.payerEmail : aboutTravelForm.payerEmail || "",
+    };
+  }
 
   const { mutate: submitAboutTravel, isPending } = trpc.formsRouter.submitAboutTravel.useMutation({
     onSuccess: (data) => {
@@ -284,7 +411,7 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
           : Number(aboutTravelForm.estimatedTimeOnUSA?.split(" ")[0]),
         estimatedTimeType: values.estimatedTimeType
           ? values.estimatedTimeType
-          : aboutTravelForm.estimatedTimeOnUSA!.split(" ")[1],
+          : aboutTravelForm.estimatedTimeOnUSA!.split(" ").slice(1).join(" "),
         visitLocations:
           values.visitLocations !== ""
             ? values.visitLocations
@@ -297,20 +424,20 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
         USAZipCode: values.USAZipCode !== "" ? values.USAZipCode : aboutTravelForm.USAZipCode,
         USACity: values.USACity !== "" ? values.USACity : aboutTravelForm.USACity,
         USAState: values.USAState !== "" ? values.USAState : aboutTravelForm.USAState,
-        payer: values.payer !== "" ? values.payer : aboutTravelForm.payer,
-        payerNameOrCompany:
-          values.payerNameOrCompany !== "" ? values.payerNameOrCompany : aboutTravelForm.payerNameOrCompany,
-        payerTel: values.payerTel !== "" ? values.payerTel : aboutTravelForm.payerTel,
-        payerAddress: values.payerAddress !== "" ? values.payerAddress : aboutTravelForm.payerAddress,
-        payerRelation: values.payerRelation !== "" ? values.payerRelation : aboutTravelForm.payerRelation,
-        payerEmail: values.payerEmail !== "" ? values.payerEmail : aboutTravelForm.payerEmail,
+        ...buildAboutTravelPayerFields(values),
       });
       setRedirectStep(null);
     }
   }, [redirectStep, setRedirectStep, saveAboutTravel, profileId]);
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    submitAboutTravel({ ...values, profileId, step: 4, isEditing });
+    submitAboutTravel({
+      ...values,
+      ...buildAboutTravelPayerFields(values),
+      profileId,
+      step: 4,
+      isEditing,
+    });
   }
 
   function onSave() {
@@ -339,7 +466,7 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
         : Number(aboutTravelForm.estimatedTimeOnUSA?.split(" ")[0]),
       estimatedTimeType: values.estimatedTimeType
         ? values.estimatedTimeType
-        : aboutTravelForm.estimatedTimeOnUSA!.split(" ")[1],
+        : aboutTravelForm.estimatedTimeOnUSA!.split(" ").slice(1).join(" "),
       visitLocations:
         values.visitLocations !== ""
           ? values.visitLocations
@@ -352,13 +479,7 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
       USAZipCode: values.USAZipCode !== "" ? values.USAZipCode : aboutTravelForm.USAZipCode,
       USACity: values.USACity !== "" ? values.USACity : aboutTravelForm.USACity,
       USAState: values.USAState !== "" ? values.USAState : aboutTravelForm.USAState,
-      payer: values.payer !== "" ? values.payer : aboutTravelForm.payer,
-      payerNameOrCompany:
-        values.payerNameOrCompany !== "" ? values.payerNameOrCompany : aboutTravelForm.payerNameOrCompany,
-      payerTel: values.payerTel !== "" ? values.payerTel : aboutTravelForm.payerTel,
-      payerAddress: values.payerAddress !== "" ? values.payerAddress : aboutTravelForm.payerAddress,
-      payerRelation: values.payerRelation !== "" ? values.payerRelation : aboutTravelForm.payerRelation,
-      payerEmail: values.payerEmail !== "" ? values.payerEmail : aboutTravelForm.payerEmail,
+      ...buildAboutTravelPayerFields(values),
     });
   }
 
@@ -754,6 +875,8 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
                         <SelectContent>
                           <SelectItem value="Dia(s)">Dia(s)</SelectItem>
 
+                          <SelectItem value="Semana(s)">Semana(s)</SelectItem>
+
                           <SelectItem value="Mês(es)">Mês(es)</SelectItem>
 
                           <SelectItem value="Ano(s)">Ano(s)</SelectItem>
@@ -955,22 +1078,46 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
             <div
               className={cn("w-full grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-6 mb-6", {
                 hidden: payer === "Eu mesmo" || payer === "Empregador" || payer === "",
-                "sm:grid-cols-2": payer !== "Outra pessoa",
               })}
             >
-              {/* TODO: adicionar campo Empregador (não precisa abrir nenhum campo) */}
+              <FormField
+                control={form.control}
+                name="payerFirstName"
+                render={({ field }) => (
+                  <FormItem className={cn("flex flex-col gap-2", payer !== "Outra pessoa" && "hidden")}>
+                    <FormLabel className="text-foreground">Nome de quem pagará a viagem*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="payerLastName"
+                render={({ field }) => (
+                  <FormItem className={cn("flex flex-col gap-2", payer !== "Outra pessoa" && "hidden")}>
+                    <FormLabel className="text-foreground">Sobrenome de quem pagará a viagem*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
               <FormField
                 control={form.control}
                 name="payerNameOrCompany"
                 render={({ field }) => (
-                  <FormItem className="flex flex-col gap-2">
-                    <FormLabel className="text-foreground">
-                      {payer === "Outra pessoa"
-                        ? "Nome de quem pagará a viagem*"
-                        : payer === "Outra Empresa"
-                        ? "Empresa que pagará a viagem*"
-                        : "Nome ou Empresa que pagará a viagem*"}
-                    </FormLabel>
+                  <FormItem className={cn("flex flex-col gap-2", payer !== "Outra Empresa" && "hidden")}>
+                    <FormLabel className="text-foreground">Empresa que pagará a viagem*</FormLabel>
 
                     <FormControl>
                       <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
@@ -1019,16 +1166,86 @@ export function AboutTravelForm({ aboutTravelForm, profileId, isEditing }: Props
             </div>
 
             <div
-              className={cn("w-full grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6", {
+              className={cn("w-full grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-6 mb-6", {
                 hidden: payer === "Eu mesmo" || payer === "Empregador" || payer === "",
               })}
             >
               <FormField
                 control={form.control}
-                name="payerAddress"
+                name="payerStreet"
                 render={({ field }) => (
                   <FormItem className="flex flex-col gap-2">
-                    <FormLabel className="text-foreground">Endereço completo*</FormLabel>
+                    <FormLabel className="text-foreground">Rua / Endereço*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="payerCity"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground">Cidade*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="payerState"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground">Estado*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div
+              className={cn("w-full grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-6", {
+                hidden: payer === "Eu mesmo" || payer === "Empregador" || payer === "",
+              })}
+            >
+              <FormField
+                control={form.control}
+                name="payerZip"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground">CEP / Zip*</FormLabel>
+
+                    <FormControl>
+                      <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />
+                    </FormControl>
+
+                    <FormMessage className="text-sm text-destructive" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="payerCountry"
+                render={({ field }) => (
+                  <FormItem className="flex flex-col gap-2">
+                    <FormLabel className="text-foreground">País*</FormLabel>
 
                     <FormControl>
                       <Input className="!mt-auto" disabled={isPending || isSavePending} {...field} />

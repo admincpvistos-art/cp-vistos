@@ -23,8 +23,28 @@ import { countries } from "@/constants";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/lib/trpc-client";
 import { FIELD_HELP } from "@/lib/form-field-help";
+import { joinPersonName, splitPersonName } from "@/lib/person-name";
 import useFormStore from "@/constants/stores/useFormStore";
 import { PersonalDataFormType } from "@/types";
+
+type OtherNamePart = { firstName: string; lastName: string };
+
+function buildOtherNamesParts(form: PersonalDataFormType): OtherNamePart[] {
+  if (form.otherNamesParts?.length) {
+    return form.otherNamesParts.map((part) => ({
+      firstName: part.firstName ?? "",
+      lastName: part.lastName ?? "",
+    }));
+  }
+
+  return (form.otherNames ?? []).map((name) => splitPersonName(name));
+}
+
+function syncOtherNames(parts: OtherNamePart[]) {
+  return parts
+    .map((part) => joinPersonName(part.firstName, part.lastName))
+    .filter((name) => name.length > 0);
+}
 
 // TODO: alterar input de date para string igual nos outros forms
 const formSchema = z
@@ -36,7 +56,14 @@ const formSchema = z
     warName: z.string().optional(),
     fullNameNative: z.string().optional(),
     otherNamesConfirmation: z.enum(["Sim", "Não"]),
-    otherNames: z.array(z.string().min(1, { message: "Valor não pode ser vazio" })).optional(),
+    otherNamesParts: z
+      .array(
+        z.object({
+          firstName: z.string().min(1, { message: "Valor não pode ser vazio" }),
+          lastName: z.string().min(1, { message: "Valor não pode ser vazio" }),
+        }),
+      )
+      .optional(),
     sex: z.string({ message: "Selecione uma opção" }).min(1, { message: "Selecione uma opção" }),
     maritalStatus: z.string({ message: "Selecione uma opção" }).min(1, { message: "Selecione uma opção" }),
     birthDate: z.date({ message: "Selecione uma data" }),
@@ -60,7 +87,7 @@ const formSchema = z
         otherNationalityPassport,
         otherNationalityCountry,
         otherNamesConfirmation,
-        otherNames,
+        otherNamesParts,
         warNameConfirmation,
         warName,
         otherCountryResidentConfirmation,
@@ -90,11 +117,11 @@ const formSchema = z
         });
       }
 
-      if (otherNamesConfirmation === "Sim" && otherNames && otherNames.length === 0) {
+      if (otherNamesConfirmation === "Sim" && (!otherNamesParts || otherNamesParts.length === 0)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Campo vazio, preencha para prosseguir",
-          path: ["otherNames"],
+          path: ["otherNamesParts"],
         });
       }
 
@@ -126,7 +153,7 @@ interface Props {
 }
 
 export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Props) {
-  const [otherNamesValue, setOtherNamesValue] = useState<string>("");
+  const [otherNameDraft, setOtherNameDraft] = useState<OtherNamePart>({ firstName: "", lastName: "" });
 
   const { redirectStep, setRedirectStep } = useFormStore();
 
@@ -144,9 +171,7 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
       warName: personalDataForm.warName ? personalDataForm.warName : "",
       fullNameNative: personalDataForm.fullNameNative ? personalDataForm.fullNameNative : "",
       otherNamesConfirmation: personalDataForm.otherNamesConfirmation ? "Sim" : "Não",
-      otherNames: personalDataForm.otherNames?.length
-        ? personalDataForm.otherNames
-        : [],
+      otherNamesParts: buildOtherNamesParts(personalDataForm),
       sex: personalDataForm.sex ? personalDataForm.sex : undefined,
       maritalStatus: personalDataForm.maritalStatus ? personalDataForm.maritalStatus : undefined,
       birthDate: personalDataForm.birthDate ? personalDataForm.birthDate : undefined,
@@ -173,7 +198,7 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
   const warNameConfirmationValue: "Sim" | "Não" = form.watch("warNameConfirmation");
   const otherNationalityConfirmation: "Sim" | "Não" = form.watch("otherNationalityConfirmation");
   const otherCountryResidentConfirmation: "Sim" | "Não" = form.watch("otherCountryResidentConfirmation");
-  const otherNames = form.watch("otherNames");
+  const otherNamesParts = form.watch("otherNamesParts");
   const utils = trpc.useUtils();
   const router = useRouter();
 
@@ -243,7 +268,8 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
         fullNameNative: values.fullNameNative !== "" ? values.fullNameNative : personalDataForm.fullNameNative,
         otherNamesConfirmation:
           values.otherNamesConfirmation ?? (personalDataForm.otherNamesConfirmation ? "Sim" : "Não"),
-        otherNames: values.otherNames ?? personalDataForm.otherNames,
+        otherNamesParts: values.otherNamesParts ?? buildOtherNamesParts(personalDataForm),
+        otherNames: syncOtherNames(values.otherNamesParts ?? buildOtherNamesParts(personalDataForm)),
         sex: values.sex !== "" ? values.sex : !personalDataForm.sex ? undefined : personalDataForm.sex,
         maritalStatus:
           values.maritalStatus !== ""
@@ -305,7 +331,8 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
       fullNameNative: values.fullNameNative !== "" ? values.fullNameNative : personalDataForm.fullNameNative,
       otherNamesConfirmation:
         values.otherNamesConfirmation ?? (personalDataForm.otherNamesConfirmation ? "Sim" : "Não"),
-      otherNames: values.otherNames ?? personalDataForm.otherNames,
+      otherNamesParts: values.otherNamesParts ?? buildOtherNamesParts(personalDataForm),
+      otherNames: syncOtherNames(values.otherNamesParts ?? buildOtherNamesParts(personalDataForm)),
       sex: values.sex !== "" ? values.sex : !personalDataForm.sex ? undefined : personalDataForm.sex,
       maritalStatus:
         values.maritalStatus !== ""
@@ -348,32 +375,41 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
       return;
     }
 
-    submitPersonalData({ ...values, profileId, step: 1, isEditing });
+    const parts = values.otherNamesParts ?? [];
+    submitPersonalData({
+      ...values,
+      otherNamesParts: parts,
+      otherNames: syncOtherNames(parts),
+      profileId,
+      step: 1,
+      isEditing,
+    });
   }
 
   function handleAddOtherNamesInput() {
-    if (otherNamesValue === "") {
+    const firstName = otherNameDraft.firstName.trim();
+    const lastName = otherNameDraft.lastName.trim();
+
+    if (!firstName || !lastName) {
       return;
     }
 
-    const currentNames = otherNames ?? [];
-
-    currentNames.push(otherNamesValue);
-
-    form.setValue("otherNames", currentNames);
-    setOtherNamesValue("");
+    const currentParts = otherNamesParts ?? [];
+    form.setValue("otherNamesParts", [...currentParts, { firstName, lastName }]);
+    setOtherNameDraft({ firstName: "", lastName: "" });
   }
 
   function handleRemoveOtherNames(index: number) {
-    const currentNames = otherNames ?? [];
+    const currentParts = otherNamesParts ?? [];
 
-    if (currentNames.length === 0) {
+    if (currentParts.length === 0) {
       return;
     }
 
-    const namesUpdated = currentNames.filter((_, nameIndex) => nameIndex !== index);
-
-    form.setValue("otherNames", namesUpdated);
+    form.setValue(
+      "otherNamesParts",
+      currentParts.filter((_, nameIndex) => nameIndex !== index),
+    );
   }
 
   function handleCPFPersonalDataChange(event: ChangeEvent<HTMLInputElement>) {
@@ -569,9 +605,9 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
               />
 
               <FormField
-                name="otherNames"
+                name="otherNamesParts"
                 control={form.control}
-                render={({ field }) => (
+                render={() => (
                   <FormItem
                     className={cn("w-full bg-secondary rounded-xl p-4 flex flex-col gap-2", {
                       hidden: otherNamesConfirmationValue === "Não",
@@ -583,15 +619,25 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
 
                     <FormControl>
                       <div className="flex flex-col gap-2">
-                        <div className="flex gap-2 justify-between">
+                        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
                           <Input
                             className="!mt-auto"
                             disabled={isPending || isSavePending || isBirthLoading}
-                            name={field.name}
-                            ref={field.ref}
-                            onBlur={field.onBlur}
-                            value={otherNamesValue}
-                            onChange={(event) => setOtherNamesValue(event.target.value)}
+                            placeholder="Sobrenome usado"
+                            value={otherNameDraft.lastName}
+                            onChange={(event) =>
+                              setOtherNameDraft((prev) => ({ ...prev, lastName: event.target.value }))
+                            }
+                          />
+
+                          <Input
+                            className="!mt-auto"
+                            disabled={isPending || isSavePending || isBirthLoading}
+                            placeholder="Nome usado"
+                            value={otherNameDraft.firstName}
+                            onChange={(event) =>
+                              setOtherNameDraft((prev) => ({ ...prev, firstName: event.target.value }))
+                            }
                           />
 
                           <Button
@@ -605,14 +651,16 @@ export function PersonalDataForm({ personalDataForm, profileId, isEditing }: Pro
                           </Button>
                         </div>
 
-                        {otherNames && (
+                        {otherNamesParts && otherNamesParts.length > 0 && (
                           <div className="w-full flex flex-wrap gap-2">
-                            {otherNames.map((name, index) => (
+                            {otherNamesParts.map((part, index) => (
                               <div
                                 key={`otherName-${index}`}
                                 className="py-2 px-4 bg-primary/40 rounded-full flex items-center gap-2 group"
                               >
-                                <span className="text-sm font-medium text-white">{name}</span>
+                                <span className="text-sm font-medium text-white">
+                                  {joinPersonName(part.firstName, part.lastName)}
+                                </span>
 
                                 <Button
                                   type="button"

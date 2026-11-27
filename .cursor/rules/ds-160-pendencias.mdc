@@ -5,27 +5,23 @@ alwaysApply: true
 
 # DS-160 / CEAC — pendências
 
-## Dados (não implementar agora)
+## Meta de produto
 
-O formulário do cliente cobre os campos do CEAC para o protocolo, **exceto a foto**.
+- Cliente: PT + layout atual, **completo** (todos os dados que o DS-160 exige).
+- Admin/colab: painel EN **1:1** com o CEAC (separação igual à oficial) + Transferir confiável.
+- Regra detalhada: `ds160-paridade-ceac.mdc`. Canvas: `ds-160-ceac-audit.canvas.tsx`.
 
-Pendente:
+## Ainda pendente
 
-- **Foto 600×600** — obrigatória no CEAC para obter o confirmation number
+- **Foto 600×600** — confirmation number no CEAC
+- Posto/local da aplicação no início do DS-160 (admin no CEAC)
+- Validar Transfer em cada tela CEAC com aliases dinâmicos (otherNameN, visitN, prevJobN…)
+- Empacotar/publicar extensão com DNA fix + novos aliases
 
-Admin escolhe no CEAC (não coletado do cliente):
+## Já em curso / feito nesta trilha
 
-- **Posto consular** — quando visto negado (`consularPost` existe no form só como referência opcional)
-
-Outros nomes / contato EUA / endereço de correspondência → só quando a resposta já for Sim; formato pode diferir do CEAC, não bloqueia.
-
-Detalhe: canvas `ds-160-ceac-audit.canvas.tsx`.
-
-## Já implementado
-
-- Menu: Conferir Formulários e Preencher DS-160 (abaixo de Clientes)
-- `/perfil/conferir-formularios` e `/perfil/preencher-ds160`
-- Split 50/50 + copiar; extensão em `extensions/ceac-frame`
-- Cliente preenche: alfabeto nativo, telefone comercial, tipo/livro do passaporte, endereço postal estruturado, código de guerra, clã/tribo, visto ainda válido, segurança completa no painel CEAC
+- Coleta cliente separada: otherNamesParts, spouse first/last, US contact pessoa/org, tribeName, payer parts, visit length nº+unidade, supervisor first/last
+- `buildCeacPages` emite campos atômicos EN (sem blobs)
+- Extensão: DNA só no match; VALUE_MAP payer/length/occupation/marital
 
 `https://ceac.state.gov` envia `X-Frame-Options: DENY`. Não fazer proxy do .gov nem app desktop.

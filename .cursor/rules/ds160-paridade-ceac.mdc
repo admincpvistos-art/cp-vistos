@@ -1,0 +1,28 @@
+---
+description: Paridade DS-160 — cliente PT completo; admin/colab 1:1 CEAC
+alwaysApply: true
+---
+
+# DS-160 — paridade com o CEAC oficial
+
+## Produto (acordo)
+
+### Formulário do cliente
+- Permanece em **português** e no **layout/passos atuais**.
+- Deve coletar **todas** as informações que o DS-160/CEAC exige (nada a menos).
+- Onde o CEAC exige campos **separados**, o cliente preenche separados (rótulos em PT).
+- Onde o CEAC exige um único controle, coletamos um único valor.
+
+### Conferir Formulários / Preencher DS-160 (admin + colab escritório)
+- Painel em **inglês**, estrutura **1:1** com as páginas/campos do CEAC oficial.
+- Separação idêntica à do site oficial (Given/Surnames, number+unit, Line 1/Line 2, etc.).
+- **Transferir para o CEAC** deve preencher o controle certo na tela certa — sem blobs heurísticos que caiam no campo errado.
+
+### Foto
+- Foto 600×600 continua pendência de produto (confirmation number); não bloqueia o restante da paridade de texto.
+
+## Implementação
+- Fonte de verdade do painel staff: `lib/ds160-ceac.ts` (`buildCeacPages`).
+- Fill: `extensions/ceac-frame/content-ceac.js` — preferir aliases fortes + `pageId`; DNA só no controle matched.
+- Valores PT do cliente → enums EN do CEAC no transfer (`VALUE_MAP` / `transferValue`), não na UI do cliente.
+- Detalhe vivo: canvas `ds-160-ceac-audit.canvas.tsx`.
