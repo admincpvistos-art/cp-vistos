@@ -3,7 +3,7 @@ import { CEAC_URL } from "@/lib/ds160-ceac";
 const CEAC_WINDOW_NAME = "cp-vistos-ceac";
 
 /** Versão esperada da extensão (manifest / content-admin). */
-export const CEAC_EXTENSION_EXPECTED_VERSION = "1.5.6";
+export const CEAC_EXTENSION_EXPECTED_VERSION = "1.5.7";
 
 /** Link da Chrome Web Store (após publicar). Fallback: página interna. */
 export function getCeacExtensionInstallUrl() {

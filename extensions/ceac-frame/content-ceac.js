@@ -1,6 +1,6 @@
 /**
  * Preenche campos da página atual do CEAC com o pacote enviado pelo admin.
- * v1.5.6 — campos atômicos 1:1 CEAC; DNA só no match; aliases dinâmicos.
+ * v1.5.7 — corrige DNA (“Does Not Apply” não vira No); sem DNA cego.
  * Não avança páginas e não toca em captcha.
  */
 
@@ -270,14 +270,32 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
       .trim();
   }
 
+  function isDnaRaw(value) {
+    const key = normalize(value);
+    return (
+      key === "does not apply" ||
+      key === "dna" ||
+      key === "n a" ||
+      key === "na" ||
+      key === "n/a"
+    );
+  }
+
   function normalizeValue(value) {
     const raw = String(value || "").trim();
+    if (isDnaRaw(raw)) {
+      return "Does Not Apply";
+    }
     const key = normalize(raw);
     if (VALUE_MAP[key]) {
       return VALUE_MAP[key];
     }
-    // "Casado(a)" etc.
+    // Match por inclusão só com chaves longas o bastante para evitar
+    // "does not apply".includes("no") → "no".
     for (const [from, to] of Object.entries(VALUE_MAP)) {
+      if (from.length < 3) {
+        continue;
+      }
       if (key.includes(from)) {
         return to;
       }
@@ -487,8 +505,11 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
   }
 
   function fillDoesNotApplyNear(controls, used, targetEl, value) {
-    const wanted = normalize(normalizeValue(value));
-    if (wanted !== "does not apply" && wanted !== "dna" && wanted !== "n a") {
+    if (!isDnaRaw(value) && normalize(normalizeValue(value)) !== "does not apply") {
+      return false;
+    }
+    // Nunca marcar DNA sem um controle-alvo na mesma linha/tabela.
+    if (!targetEl) {
       return false;
     }
 
@@ -512,16 +533,8 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
       );
     });
 
-    // Prefer checkbox near the target (same row/table)
-    let pick = pool[0];
-    if (targetEl) {
-      const row = targetEl.closest("tr");
-      const near = pool.find((el) => row && row.contains(el));
-      if (near) {
-        pick = near;
-      }
-    }
-
+    const row = targetEl.closest("tr") || targetEl.closest("div") || targetEl.parentElement;
+    const pick = pool.find((el) => row && row.contains(el));
     if (!pick) {
       return false;
     }
@@ -746,15 +759,11 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     }
 
     if (!best || bestScore < 35) {
-      // DNA só depois de falhar match de texto — e nunca no 1º checkbox cego da página.
-      if (fillDoesNotApplyNear(controls, used, null, displayValue)) {
-        return { ok: true, reason: "dna" };
-      }
       return { ok: false, reason: "sem match" };
     }
 
-    // DNA apenas no controle matched (mesma linha).
-    if (fillDoesNotApplyNear(controls, used, best, displayValue)) {
+    // DNA apenas no controle matched (mesma linha) — nunca cego.
+    if (fillDoesNotApplyNear(controls, used, best, value)) {
       return { ok: true, reason: "dna" };
     }
 

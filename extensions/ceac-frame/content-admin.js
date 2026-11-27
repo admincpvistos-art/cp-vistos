@@ -1,9 +1,9 @@
 /**
  * Ponte entre o painel DS-160 (cpvistos) e o service worker da extensão.
- * v1.5.6 — pronta para Chrome Web Store (atualização automática).
+ * v1.5.7 — pronta para Chrome Web Store (atualização automática).
  */
 
-const EXT_VERSION = "1.5.6";
+const EXT_VERSION = "1.5.7";
 
 function markReady() {
   try {
