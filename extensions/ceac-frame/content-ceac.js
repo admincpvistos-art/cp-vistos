@@ -1,6 +1,6 @@
 /**
  * Preenche campos da página atual do CEAC com o pacote enviado pelo admin.
- * v1.5.7 — corrige DNA (“Does Not Apply” não vira No); sem DNA cego.
+ * v1.5.8 — gate por pageId; enums país/status/relação via painel.
  * Não avança páginas e não toca em captcha.
  */
 
@@ -259,6 +259,21 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     "not employed": "not employed",
     retired: "retired",
     other: "other",
+    "u s citizen": "u.s. citizen",
+    "us citizen": "u.s. citizen",
+    "u s legal permanent resident lpr": "u.s. legal permanent resident (lpr)",
+    nonimmigrant: "nonimmigrant",
+    "other i don t know": "other/i don't know",
+    spouse: "spouse",
+    sibling: "sibling",
+    child: "child",
+    "fiance fiancee": "fiancé/fiancée",
+    parent: "parent",
+    friend: "friend",
+    "business associate": "business associate",
+    "other relative": "other relative",
+    brazil: "brazil",
+    "united states of america": "united states of america",
   };
 
   function normalize(text) {
@@ -802,9 +817,71 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     setTimeout(() => node.remove(), 5000);
   }
 
+  /**
+   * Assinaturas por pageId: aliases que devem existir na tela CEAC aberta.
+   * Se a tela não bater, aborta o fill (evita escrever City/Phone na página errada).
+   */
+  const PAGE_SIGNATURES = {
+    personal1: ["surnames", "given", "dob", "marital", "sex"],
+    personal2: ["nationality", "nationalId", "ssn", "itin"],
+    travel: ["purpose", "arriveDate", "payer", "lengthNumber", "plansQ"],
+    companions: ["othersQ", "groupQ", "groupName"],
+    previous: ["beenQ", "visaQ", "licenseQ", "visaNumber"],
+    address: ["street1", "primaryPhone", "email", "postal"],
+    passport: ["pptNumber", "pptExpire", "bookNumber", "pptType"],
+    uscontact: ["contactSurname", "contactGiven", "contactOrg", "contactTel"],
+    family: ["fatherSurname", "motherSurname", "spouseSurname", "relativesQ"],
+    work: ["occupation", "employer", "jobTitle", "tribeQ"],
+    security: ["diseaseQ", "crimeQ", "terrorQ", "drugsQ"],
+  };
+
+  function pageSignatureScore(pageId, controls) {
+    const keys = PAGE_SIGNATURES[pageId];
+    if (!keys?.length) {
+      return { hits: 0, need: 0 };
+    }
+    let hits = 0;
+    for (const key of keys) {
+      const aliases = FIELD_ALIASES[key] || [];
+      const found = controls.some((el) => {
+        const blob = nameIdBlob(el);
+        const label = normalize(labelTextFor(el));
+        if (aliases.some((a) => blob.includes(normalize(a).replace(/\s/g, "")) || label.includes(normalize(a)))) {
+          return true;
+        }
+        return scoreMatch(label, normalize(key)) >= 50;
+      });
+      if (found) {
+        hits += 1;
+      }
+    }
+    return { hits, need: Math.min(2, keys.length) };
+  }
+
   function runFill(message) {
     const fields = Array.isArray(message.fields) ? message.fields : [];
+    const pageId = String(message.pageId || "");
     const controls = collectControls();
+    const title = message.pageTitle ? ` (${message.pageTitle})` : "";
+
+    if (pageId && PAGE_SIGNATURES[pageId]) {
+      const { hits, need } = pageSignatureScore(pageId, controls);
+      if (hits < need) {
+        showToast(
+          `CP Vistos: tela CEAC não corresponde a "${message.pageTitle || pageId}" (assinatura ${hits}/${need}). Abra a página certa e tente de novo.`,
+          false,
+        );
+        return {
+          ok: false,
+          filled: 0,
+          skipped: fields.length,
+          details: [{ id: "_pageGate", ok: false, how: "wrong-page", hits, need, pageId }],
+          controlCount: controls.length,
+          wrongPage: true,
+        };
+      }
+    }
+
     const used = new Set();
     let filled = 0;
     let skipped = 0;
@@ -822,7 +899,6 @@ if (window.__cpVistosCeacFillV15 && typeof window.__cpVistosRunFill === "functio
     }
 
     const ok = filled > 0;
-    const title = message.pageTitle ? ` (${message.pageTitle})` : "";
     showToast(
       ok
         ? `CP Vistos: ${filled} campo(s) preenchido(s)${title}. ${skipped} sem correspondência.`
